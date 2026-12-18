@@ -22,6 +22,10 @@ PALETTES: dict[str, dict[str, str]] = {
                 "lum": "#d9fbf4", "or": "#8fe6d8", "brume": "#0e5c6e"},
     "braise":  {"ciel1": "#1c0a0a", "ciel2": "#4a1a12", "acc": "#ff8f5e",
                 "lum": "#ffe3cf", "or": "#ffb36b", "brume": "#8a3524"},
+    "algerie": {"ciel1": "#073f2c", "ciel2": "#0b6b45", "acc": "#d21034",
+                "lum": "#fffdf7", "or": "#f2c14e", "brume": "#2b8a62"},
+    "sahara":  {"ciel1": "#5b2c18", "ciel2": "#c67a35", "acc": "#d21034",
+                "lum": "#fff8e7", "or": "#f2c14e", "brume": "#e0a45e"},
 }
 
 
@@ -44,6 +48,8 @@ def motif_de(texte: str, graine: int) -> tuple[str, str]:
         type_ = "ville"
     else:
         type_ = "abstrait"
+    if any(mot in t for mot in ("algér", "alger", "kasbah", "atlas", "sahara", "résistance", "resistance")):
+        return ("montagne" if any(mot in t for mot in ("atlas", "sahara", "montagne")) else "ville"), "algerie"
     palette = list(PALETTES)[graine % len(PALETTES)]
     return type_, palette
 

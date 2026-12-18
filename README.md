@@ -1,174 +1,135 @@
-# STARSHIP — le film du comité (version cinématique de STARTRECK)
+# DZ-STAR-IA — la mémoire algérienne
 
-Tout STARTRECK (production réelle Agnes, flotte de clés, comité, archive),
-plus **LE FILM** : quand le livrable est prêt, **▶ ANIMER LE LIVRABLE**
-ouvre un vrai film généré avec l'IA, à la qualité des plus beaux CodePens
-SVG (line-draw de rVoXJa, transitions de sdras, scène vivante de PgEOWg,
-cosmos de Yasio, l'ambiance nocturne d'airnan) :
+DZ-STAR-IA est une application locale Windows qui transforme une question en **article algérien illustré, sourcé et animé**. Elle utilise les clés API Agnes pour une production réelle : il n’y a **aucun mode démo**.
 
-- **décors SVG cinématiques animés** générés par le serveur — cosmos
-  (nébuleuses, étoiles qui scintillent, étoiles filantes, planète à
-  anneaux), océan (lune, reflet, vagues en parallaxe, bulles), montagnes
-  (parallaxe, brume, oiseaux), ville (skyline, fenêtres vivantes),
-  abstrait (orbes floues, lignes qui se dessinent) — choisis d'après le
-  sujet et la section, zéro dépendance (SMIL) ;
-- **transitions automatiques** (pas au clic) : crossfade + zoom du stage,
-  **Ken Burns** alterné sur les images Agnes, ornements **line-draw** qui
-  se dessinent entre les scènes, titre en fade-blur, texte en fade-up ;
-- **générique d'ouverture** (titre du livrable) et **générique de fin** ;
-- **deux voix** (le maître, chaque expert) lisent chaque scène, avance
-  automatique à la fin de la voix ;
-- **format TikTok portrait 9:16 par défaut**, paysage 16:9 au choix
-  (boutons 📱 / 🖥 du lecteur) ;
-- **export MP4** avec ffmpeg (bouton 🎬) : le film est rendu en vrai
-  fichier vidéo (1080x1920 portrait ou 1920x1080 paysage), Ken Burns et
-  texte incrustés, téléchargeable.
+## Installation Windows en un seul fichier
 
-## Les dialogues de l'IA (voix)
+Télécharge et double-clique **[STARSHIP.bat](STARSHIP.bat)**.
 
-L'IA ne parle plus au fil de l'eau (« son 1, son 2, son 3 ») : chaque
-**phase** produit UNE réplique synthétique ancrée dans ce qui vient d'être
-fait et dans la question de l'utilisateur (plan composé, documents trouvés,
-sections écrites avec leur titre et leur volume, notes du comité,
-illustrations, livrable livré). Les répliques passent dans une **file
-d'attente vocale** : elles se suivent au lieu de se chevaucher, et si
-l'IA écrit plus vite qu'elle ne parle, les répliques en retard sont
-abandonnées — la voix reste toujours synchronisée avec ce qui est affiché.
+Le script :
 
-## Réécriture avec mémoire
+1. vérifie curl et tar, fournis avec Windows 10/11 ;
+2. utilise Python 3 ou installe Python 3.12 avec Winget si nécessaire ;
+3. télécharge le code de ce dépôt dans le dossier du `.bat` ;
+4. crée `.venv` et installe FastAPI, Uvicorn, HTTPX et Pydantic ;
+5. installe ffmpeg pour l’export MP4 si possible ;
+6. ouvre **http://127.0.0.1:7891** dans le navigateur.
 
-Une fois la réponse produite, le panneau **♻ Réécrire** (et le bouton ♻
-dans l'archive) relance une mission complète — nouveau plan, nouvelle
-recherche, réécriture de toutes les sections — en injectant dans chaque
-prompt **les consignes de l'utilisateur ET les extraits de l'ancienne
-version** : l'IA garde ce qui était bon et corrige ce qui est demandé.
+Le serveur reste lié à `127.0.0.1`. Les clés, l’archive et la mémoire sont stockés dans `PROFILE\STARTRECK` et ne sont pas commités.
 
-Le serveur tourne sur **http://127.0.0.1:7891** (STARTRECK reste sur 7890 :
-les deux peuvent tourner en même temps). L'installeur installe tout dans
-**le dossier du .bat** (`%~dp0STARSHIP`).
+## Le parcours en quatre cadres
 
-## Installation (Windows) — un seul fichier
+1. **Clés API Agnes** : colle une ou plusieurs clés, une par ligne, au format `sk-…` ou `label|rpm|sk-…`, puis valide. Un tutoriel intégré explique comment utiliser un compte Gmail et créer une clé si l’offre gratuite Agnes le permet. Les clés sont enregistrées localement ; les appels réels commencent avec la mission.
+2. **Prénom** : l’utilisateur indique le prénom qui sera utilisé par les deux voix.
+3. **Rencontre** : les voix femme et homme jouent la courte mise en scène d’accueil, avec le bouton pour couper ou réactiver le son.
+4. **Question** : le champ multi-lignes reçoit le projet. Pendant la saisie, une analyse temporisée reformule la demande, propose des questions parallèles et commente le prénom sans stéréotype. Le bouton principal lance la production réelle.
 
-Télécharge **[STARSHIP.bat](STARSHIP.bat)**, double-clique. C'est tout :
+Les voix utilisent les voix françaises disponibles dans le navigateur via `speechSynthesis`. Elles ne sont pas exportées dans le MP4.
 
-1. vérifie Python 3.10+, curl et tar (fournis avec Windows 10/11) ;
-2. télécharge la dernière version depuis CE dépôt GitHub dans le dossier
-   du .bat (code, .venv, images et clés conservés à la mise à jour) ;
-3. vérifie **ffmpeg** et l'installe automatiquement s'il manque (build
-   officiel gyan.dev, sinon winget) — nécessaire pour l'export MP4 ;
-4. crée un environnement Python isolé et installe les dépendances ;
-5. ouvre le tableau de bord sur **http://127.0.0.1:7891**.
+## Article et mémoire algérienne
 
-Chart.js est **vendu dans le dépôt** (`web/vendor/chart.umd.min.js`) :
-aucune dépendance CDN, le HUD marche même sans Internet.
+Le serveur réutilise la flotte Agnes, la recherche multi-sources, la relecture et l’archive. Les prompts imposent :
 
-## Armer la flotte (4 façons)
+- une vision algérienne de paix, d’humanisme, de liberté, de dignité, de solidarité, d’antiracisme, d’anticolonialisme et de refus de l’islamophobie ;
+- des références à la littérature, à la chanson, au cinéma, à la pensée et à la résistance algériennes ;
+- des experts algériens identifiables ou des figures culturelles clairement présentées comme telles ;
+- aucune citation, parole de chanson, donnée chiffrée ou qualification d’expert inventée : une limite doit être signalée si la source n’est pas vérifiable ;
+- une prose longue, claire et agréable, structurée autour de la demande exacte ;
+- **10 illustrations** demandées au modèle d’images, avec interdiction de nudité et de texte dans les images.
 
-1. **Directement dans le HUD** (recommandé) : colle tes clés dans le champ
-   **« Clés API »** du tableau de bord (une par ligne, `sk-…` ou
-   `label|rpm|sk-…`, un JSON collé en vrac marche aussi) puis clique
-   **ARMER LA FLOTTE** — armement à chaud, sans relancer, et sauvegarde
-   automatique dans `cles.json`.
-2. **Automatique** : si BIGONE est installé avec ses clés (`data/bigone.db`),
-   STARTRECK **les importe tout seul** au démarrage — rien à retaper.
-3. Fichier `cles.json` (copie `cles.exemple.json`) — format `label|rpm|clé` :
+La mémoire locale `memoire_algerienne.json` conserve le prénom et les observations ajoutées par l’utilisateur. Le bloc **Enrichir la mémoire** permet d’enrichir progressivement la définition collective de « qu’est-ce qu’un vrai Algérien ? » ; ces observations sont injectées dans les prompts suivants.
 
-```json
-{ "cles": ["flotte-a|60|ta-cle-agnes", "flotte-b|120|ta-deuxieme-cle"] }
-```
+Les graphiques ne reprennent pas les compteurs des moteurs de recherche. Ils sont construits uniquement à partir de valeurs numériques explicitement présentes dans un document source et rattachées à son URL. Si aucune donnée n’est suffisamment traçable, l’interface le dit et ne fabrique pas de graphique.
 
-   Le fichier est cherché dans le dossier du code, le dossier courant, son
-   parent, et `PROFILE\STARTRECK\cles.json` — pose-le où tu veux parmi ces
-   endroits.
+## Médias RSS/Atom et base de connaissances
 
-4. Variable d'environnement (décommente la ligne dans le .bat) :
+Les moteurs de recherche existants sont vérifiés **sans clé API** : DuckDuckGo, Wikipédia FR/EN, Google News RSS, OpenAlex et Archive.org. Ils sont complétés par `server/medias_seed.json`, qui contient 19 médias français, européens et algériens avec leur flux public RSS ou Atom.
 
-```
-set STARTRECK_API_KEYS=flotte-a|60|cle-1,flotte-b|120|cle-2
-```
+Les flux retenus au test initial comprennent notamment TSA Algérie, Liberté Algérie, El Watan via Feedburner, Le Monde, Figaro, franceinfo, Libération, RFI, Euronews France, The Guardian et Courrier international — rubrique Algérie. Les candidats indisponibles restent dans la base avec leur statut mesuré pour permettre une revalidation ultérieure.
 
-Chaque clé garde **son RPM propre** (bucket glissant), son parallélisme
-(2 appels simultanés par clé par défaut), son circuit breaker avec
-quarantaine ; un quota image séparé (`6 img/min/clé`). Le maître distribue
-chaque appel à la clé la plus libre — plus tu ajoutes de clés, plus la
-mission va vite, sans jamais dépasser un seul RPM déclaré.
+`server/medias.py` utilise SQLite (`PROFILE\STARTRECK\medias.db`) pour :
 
-## Le workflow d'une mission
+- mesurer la disponibilité, le délai et les erreurs de chaque flux ;
+- calculer une priorité globale à partir de la fiabilité éditoriale indicative, de la priorité du média et de la disponibilité ;
+- lire les flux RSS/Atom, filtrer les articles par pertinence et dédupliquer les URL ;
+- extraire le texte public des articles, avec repli sur le résumé du flux si la page est inaccessible ;
+- enregistrer les articles dans une base de connaissances consultable depuis le bouton **Connaissances** ;
+- classer les articles par catégories et tags avec l’IA, sans modifier les faits sources.
 
-1. **Contrat** — le livrable est détecté sur ta formulation et verrouillé
-   (« je veux un texte stratégique avec agenda » → manuel opérationnel daté,
-   jamais un roman) ;
-2. **Plan** — le maître compose sections et experts (JSON, réparé si
-   tronqué) ;
-3. **Recherche** — 6 moteurs libres en parallèle (DuckDuckGo, Wikipédia
-   FR/EN, GNews, OpenAlex, Archive), compteurs streamés au HUD en direct ;
-4. **Production** — les experts écrivent leurs sections **en parallèle**,
-   résumé glissant pour la continuité, reprise automatique des réponses
-   tronquées ;
-5. **Comité** — chaque section notée ; sous 6,5/10, **réécriture imposée** ;
-6. **Illustration** — couverture + **une image par section** (jusqu'à 10)
-   générées par Agnes en parallèle et **insérées dans l'article**
-   (garde-fou anti-nudité gravé dans le code) ;
-7. **Assemblage** — éditeur (chapo + conclusion), livrable affiché dans le
-   HUD avec ses images et **deux graphiques réels** (documents par moteur,
-   mots par section), **manifest d'animation** (diaporama 2 voix) et
-   **archivage** de la mission.
+Le bouton **Médias** permet de tester manuellement tous les flux. Les flux indisponibles ne sont pas utilisés. Les notes de fiabilité sont des indications éditoriales, pas une garantie de véracité : croiser les sources reste nécessaire.
 
-Chaque action est parlée à l'utilisateur (**deux voix** : le maître d'une,
-chaque expert de l'autre) et les répliques sont **ancrées dans le contexte
-réel** — nombre de documents trouvés, titres des sources, scores du comité,
-scènes générées — jamais de phrases pré-enregistrées. Le flux streamé en
-SSE anime le HUD : anneaux d'agents, radar de recherche, jauges de flotte.
+## Animation et export
 
-## Archive et animation
+Le bouton **ANIMER L’ÉMISSION** ouvre le lecteur existant, retravaillé avec les palettes algériennes. L’émission suit treize répliques :
 
-- **Archive des missions** : chaque mission (même échouée) est archivée dans
-  `PROFILE\STARTRECK\missions.json` — listée dans le HUD, **consultable**,
-  **modifiable** (✏️), **relançable** (🔄) et **supprimable** (🗑).
-- **Animation** : quand le livrable est prêt, le bouton
-  **▶ ANIMER LE LIVRABLE** ouvre le diaporama — le vrai contenu découpé en
-  scènes (~35 mots), chaque scène portée par la voix du maître ou de
-  l'expert qui l'a écrite, habillée par l'image Agnes de la section.
+1. résumé de la question par la voix femme ;
+2. implications et genèse algérienne par la voix homme ;
+3. première solution ;
+4. mise en place concrète ;
+5. influence de l’Algérie dans le monde ;
+6. optimisation en Algérie ;
+7. chanson algérienne sourcée ;
+8. paroles seulement si elles sont vérifiables, sinon explication ;
+9. penseur algérien sourcé ;
+10. femme de la résistance algérienne, sans citation inventée ;
+11. conclusion adressée à l’utilisateur ;
+12. invitation à approfondir ;
+13. question importante à poser à l’IA.
+
+Le lecteur propose le **portrait TikTok 9:16** et le **paysage 16:9**. L’export MP4 utilise ffmpeg ; le texte est pré-enroulé et la police réduite pour limiter les débordements. La mise en page de l’article est également responsive : images, tableaux, code et longues URLs restent dans le cadre.
 
 ## Architecture
 
 ```
-STARSHIP/
-  STARSHIP.bat           installeur + lanceur (tout-en-un, ffmpeg inclus)
-  requirements.txt       FastAPI, uvicorn, httpx
-  cles.exemple.json      modèle de flotte de clés
-  server/
-    main.py              HUD + SSE + API missions + réécriture + export MP4
-    maitre.py            orchestrateur (contrat → plan → recherche →
-                         production → comité → images → assemblage),
-                         dialogues synthétisés par phase
-    rendu.py             export MP4 du film (ffmpeg, Ken Burns + texte)
-    fleet.py             flotte Agnes (RPM par clé, round-robin, quarantaine,
-                         reprise de troncature, /images/generations)
-    leecher.py           recherche multi-moteurs parallèle
-    agents.py            prompts (contrat de livrable verrouillé, mémoire
-                         de réécriture)
-  web/
-    index.html           le tableau de bord
-    hud.css / hud.js     néons, anneaux d'agents, SSE, Chart.js, voix,
-                         lecteur portrait/paysage, file vocale
-    vendor/              Chart.js vendu (aucune dépendance CDN)
+STARSHIP.bat                 installateur et lanceur Windows
+server/
+  main.py                    routes HTTP, SSE, profil, mémoire, missions, export
+  maitre.py                  orchestration, 10 images, 13 répliques, archive
+  agents.py                  charte algérienne et prompts sourcés
+  memoire.py                 profil local et observations persistantes
+  medias.py                  SQLite, flux RSS/Atom, extraction et connaissances
+  medias_seed.json           registre des médias et de leurs flux publics
+  fleet.py                   clés Agnes, quotas, quarantaine, images
+  leecher.py                 recherche multi-sources
+  scenes.py                  décors SVG animés, palettes algériennes
+  rendu.py                   export MP4 portrait/paysage
+web/
+  index.html                 quatre cadres et lecteur
+  hud.css                    interface responsive vert/blanc/rouge
+  hud.js                     voix, analyse du brouillon, SSE, article, export
+  assets/                    drapeau, GIF et motif avec licences
+  vendor/chart.umd.min.js    Chart.js vendu localement
 ```
 
-## API
+## API principales
 
 | Route | Rôle |
 |---|---|
-| `POST /api/mission` | `{ "question": "…" }` — lance une mission (refus 503 si flotte non armée) |
-| `GET /api/events` | flux SSE (agents, recherche, notes, images, TTS, livrable) |
-| `GET /api/flotte` | état live des clés (RPM, en vol, images, quarantaine) |
-| `GET /api/mission/{id}` | état complet + livrable + images + manifest d'animation |
-| `POST /api/mission/{id}/reecrire` | `{ "consignes": "…" }` — relance la mission avec l'ancienne version en mémoire |
-| `POST /api/mission/{id}/export` | `{ "format": "portrait|paysage" }` — rend le film en MP4 avec ffmpeg |
-| `GET /api/mission/{id}/film` | télécharge le MP4 rendu (`?format=portrait|paysage`) |
-| `POST /api/cles` | `{ "texte": "sk-…\nsk-…" }` — arme la flotte à chaud + sauvegarde |
-| `GET /api/historique` | archive des missions (liste) |
-| `GET /api/historique/{id}` | mission archivée complète (article, manifest) |
-| `PUT /api/historique/{id}` | `{ "question": "…" }` — modifie la question |
-| `DELETE /api/historique/{id}` | supprime la mission de l'archive |
-| `POST /api/historique/{id}/relancer` | relance la mission avec sa question stockée |
+| `POST /api/cles` | enregistrer les clés Agnes et retourner leur état |
+| `GET/POST /api/profil` | lire ou enregistrer le prénom local |
+| `POST /api/memoire` | ajouter une observation à la mémoire |
+| `POST /api/brouillon/analyser` | analyser le texte en cours de saisie |
+| `GET /api/medias` | registre, scores et disponibilité des médias |
+| `POST /api/medias/tester` | revalider les flux RSS/Atom |
+| `GET /api/connaissances` | rechercher/filtrer la base de connaissances |
+| `POST /api/connaissances/classer` | classer les articles avec l’IA |
+| `POST /api/mission` | `{ "question": "…", "prenom": "…" }` |
+| `GET /api/events` | flux SSE de production et de voix |
+| `GET /api/mission/{id}` | état, article, images, données et manifest |
+| `POST /api/mission/{id}/export` | `{ "format": "portrait|paysage" }` |
+| `GET /api/mission/{id}/film` | télécharger le MP4 rendu |
+| `GET /api/historique` | archive locale des missions |
+
+## Vérifications
+
+```bash
+python -m unittest discover -s tests -v
+python -m py_compile server/*.py
+node --check web/hud.js
+```
+
+Le thème **nuit** propose un habillage futuriste à grille et liserés algériens ; le thème clair conserve l’écran d’accueil blanc. Chaque bouton active aussi l’annonce vocale « [prénom], vive l’Algérie ! », sauf lorsque le son est coupé.
+
+## Visuels et licences
+
+Les licences sont détaillées dans [web/assets/LICENCES.md](web/assets/LICENCES.md). Le drapeau SVG provient de Wikimedia Commons en domaine public ; le GIF animé et le motif géométrique sont originaux au projet. Aucune ressource visuelle n’est obligatoirement chargée depuis un CDN : l’interface fonctionne hors ligne après installation.
