@@ -554,6 +554,128 @@ async function exporterFilm() {
 $("#export-mp4").addEventListener("click", exporterFilm);
 $("#p-export").addEventListener("click", exporterFilm);
 
+function cartesStats(cible, stats) {
+  const cartes = [
+    ["Articles", stats.articles || 0],
+    ["Catégories", (stats.categories || []).length],
+    ["Flux disponibles", `${stats.medias_disponibles || 0}/${stats.medias_total || 0}`],
+  ];
+  $(cible).innerHTML = cartes.map(([label, value]) => `<div class="stat-card"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`).join("");
+}
+
+async function rafraichirStats() {
+  try {
+    const data = await (await fetch("/api/connaissances")).json();
+    $("#kb-count").textContent = data.stats?.articles || 0;
+    if ($("#frame-connaissances").classList.contains("active")) cartesStats("#kb-stats", data.stats || {});
+  } catch (_) {}
+}
+
+function urlSure(url) {
+  return /^https?:\/\//.test(url || "") ? url : "#";
+}
+
+function rendreConnaissances(items) {
+  $("#connaissances").innerHTML = items.map((item) => {
+    let tags = [];
+    try { tags = JSON.parse(item.tags || "[]"); } catch (_) {}
+    const categorie = item.categorie || "À classer";
+    return `<article class="kb-card">
+      <div class="kb-card-top"><span class="category">${esc(categorie)}</span><span class="source-score">${esc(item.score_source || 0)}/100</span></div>
+      <h3>${esc(item.titre)}</h3>
+      <p class="kb-media">${esc(item.media)} · ${esc(item.pays)}</p>
+      <p>${esc((item.texte || "").slice(0, 420))}${(item.texte || "").length > 420 ? "…" : ""}</p>
+      <div class="tags">${tags.map((tag) => `<span>${esc(tag)}</span>`).join("")}</div>
+      <a href="${esc(urlSure(item.url))}" target="_blank" rel="noopener">Lire la source ↗</a>
+    </article>`;
+  }).join("") || '<p class="muted empty-state">Aucun article pour le moment. Lance une mission pour alimenter la base.</p>';
+}
+
+async function chargerConnaissances() {
+  const q = $("#kb-search").value.trim();
+  const categorie = $("#kb-category").value;
+  const response = await fetch(`/api/connaissances?q=${encodeURIComponent(q)}&categorie=${encodeURIComponent(categorie)}`);
+  const data = await response.json();
+  const select = $("#kb-category");
+  const actuelle = select.value;
+  select.innerHTML = '<option value="">Toutes les catégories</option>' + (data.categories || []).map((cat) => `<option value="${esc(cat)}">${esc(cat)}</option>`).join("");
+  select.value = actuelle;
+  cartesStats("#kb-stats", data.stats || {});
+  $("#kb-count").textContent = data.stats?.articles || 0;
+  rendreConnaissances(data.items || []);
+}
+
+function rendreMedias(items) {
+  $("#media-list").innerHTML = items.map((media) => {
+    const disponible = media.disponible === 1 ? "ok" : media.disponible === 0 ? "off" : "wait";
+    const score = Math.max(0, Math.min(100, Number(media.score) || 0));
+    return `<article class="media-card ${disponible}">
+      <div class="media-head"><div><h3>${esc(media.nom)}</h3><span>${esc(media.pays)} · ${esc(media.langue)}</span></div><span class="availability ${disponible}">${esc(media.disponible_label)}</span></div>
+      <p>${esc(media.description)}</p>
+      <div class="score-line"><span>Priorité globale</span><div class="score-track"><i style="width:${score}%"></i></div><strong>${score}</strong></div>
+      <div class="media-meta"><span>Fiabilité ${"★".repeat(media.fiabilite || 0)}${"☆".repeat(5 - (media.fiabilite || 0))}</span><span>${media.delai_ms ? `${esc(media.delai_ms)} ms` : "non mesuré"}</span></div>
+      <div class="media-links"><a href="${esc(urlSure(media.flux))}" target="_blank" rel="noopener">Flux RSS/Atom ↗</a><a href="${esc(urlSure(media.site))}" target="_blank" rel="noopener">Site ↗</a></div>
+      ${media.erreur ? `<p class="media-error">${esc(media.erreur)}</p>` : ""}
+    </article>`;
+  }).join("");
+}
+
+async function chargerMedias() {
+  const response = await fetch("/api/medias");
+  const data = await response.json();
+  cartesStats("#media-stats", data.stats || {});
+  rendreMedias(data.medias || []);
+  $("#media-list").dataset.moteursSansCle = (data.moteurs_sans_cle || []).join(",");
+}
+
+async function testerMedias() {
+  const button = $("#tester-medias");
+  button.disabled = true;
+  button.textContent = "TEST EN COURS…";
+  try {
+    const response = await fetch("/api/medias/tester", { method: "POST" });
+    const data = await response.json();
+    cartesStats("#media-stats", data.stats || {});
+    rendreMedias(data.medias || []);
+  } finally {
+    button.disabled = false;
+    button.textContent = "TESTER LES FLUX";
+  }
+}
+
+async function classerConnaissances() {
+  const button = $("#kb-classifier");
+  button.disabled = true;
+  $("#kb-etat").textContent = "L’IA range les articles…";
+  try {
+    const response = await fetch("/api/connaissances/classer", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.erreur || "Classement refusé");
+    $("#kb-etat").textContent = `${data.classes} article(s) classé(s).`;
+    await chargerConnaissances();
+  } catch (error) {
+    $("#kb-etat").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function appliquerTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem("dz-theme", theme); } catch (_) {}
+  $("#theme").textContent = theme === "nuit" ? "☀️" : "🌙";
+}
+
+$("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.prenom ? "frame-question" : "frame-cles"));
+$("#nav-connaissances").addEventListener("click", async () => { frame("frame-connaissances"); await chargerConnaissances(); });
+$("#nav-medias").addEventListener("click", async () => { frame("frame-medias"); await chargerMedias(); });
+$("#kb-actualiser").addEventListener("click", chargerConnaissances);
+$("#kb-classifier").addEventListener("click", classerConnaissances);
+$("#kb-category").addEventListener("change", chargerConnaissances);
+$("#kb-search").addEventListener("keydown", (event) => { if (event.key === "Enter") chargerConnaissances(); });
+$("#tester-medias").addEventListener("click", testerMedias);
+$("#theme").addEventListener("click", () => appliquerTheme(document.documentElement.dataset.theme === "nuit" ? "lumiere" : "nuit"));
+
 const sources = new EventSource("/api/events");
 sources.onmessage = (event) => {
   const ev = JSON.parse(event.data);
@@ -571,7 +693,10 @@ sources.onmessage = (event) => {
       $("#plan").innerHTML = (ev.plan.plan || []).map((part) => `<div class="etape"><span class="num">§${part.n}</span> ${esc(part.titre)} <em>— ${esc(part.agent)}</em></div>`).join("");
       break;
     case "recherche": log(`⌕ ${ev.moteur} : ${ev.trouves} résultat(s)`); break;
-    case "recherche_finie": log(`⌕ Recherche terminée : ${ev.total} documents`, "sys"); break;
+    case "recherche_finie": log(`⌕ Recherche terminée : ${ev.total} documents · ${ev.medias || 0} via les médias`, "sys"); rafraichirStats(); break;
+    case "media_flux": log(`RSS ${ev.media} : ${ev.selection} article(s) sélectionné(s)`); break;
+    case "media_erreur": log(`RSS ${ev.media} : ${ev.texte}`, "err"); break;
+    case "classification": log(`Base de connaissances : ${ev.total} article(s) classé(s)`, "sys"); rafraichirStats(); break;
     case "agent_debut": log(`${ev.agent} écrit §${ev.section} — ${ev.titre}`); break;
     case "agent_fin": log(`✔ ${ev.agent} — §${ev.section} (${ev.mots} mots)`); break;
     case "note": log(`✎ Relecture §${ev.section} : ${ev.score}/10`); break;
@@ -602,6 +727,21 @@ $("#voix").addEventListener("click", () => {
   state.voixActive = !state.voixActive;
   $("#voix").textContent = state.voixActive ? "🔊 Voix : ON" : "🔇 Voix : OFF";
   if (!state.voixActive) arreterParole();
+});
+
+let themeInitial = "nuit";
+try { themeInitial = localStorage.getItem("dz-theme") || "nuit"; } catch (_) {}
+appliquerTheme(themeInitial);
+rafraichirStats();
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || !state.voixActive || !("speechSynthesis" in window)) return;
+  if (button.id === "voix" && !state.voixActive) return;
+  const texte = `${state.prenom || "ami"}, vive l’Algérie !`;
+  state.fileTTS.unshift({ texte, voix: "F" });
+  if (state.fileTTS.length > 5) state.fileTTS = state.fileTTS.slice(0, 5);
+  viderFileTTS();
 });
 
 Promise.all([fetch("/api/flotte").then((response) => response.json()), fetch("/api/profil").then((response) => response.json())])

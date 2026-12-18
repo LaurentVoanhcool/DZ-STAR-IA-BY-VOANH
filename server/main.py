@@ -12,7 +12,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agents, fleet, maitre, memoire, rendu, scenes
+from . import agents, fleet, leecher, maitre, medias, memoire, rendu, scenes
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 app = FastAPI(title="DZ-STAR-IA")
@@ -70,6 +70,10 @@ class DemandeAnalyse(BaseModel):
     brouillon: str
 
 
+class DemandeClassification(BaseModel):
+    limite: int = 30
+
+
 class ColleCles(BaseModel):
     texte: str
 
@@ -88,6 +92,7 @@ class DemandeReecriture(BaseModel):
 
 @app.on_event("startup")
 async def demarrage() -> None:
+    medias.initialiser()
     n = fleet.FLOTTE.charger()
     if n:
         origine = fleet.FLOTTE.origine or "cles.json ou environnement"
@@ -145,6 +150,45 @@ async def flotte() -> JSONResponse:
                          "origine": fleet.FLOTTE.origine,
                          "chemins": [str(p) for p in
                                      fleet.FLOTTE.chemins_cles()[:3]]})
+
+
+@app.get("/api/medias")
+async def liste_medias_api() -> JSONResponse:
+    return JSONResponse({
+        "medias": medias.liste_medias(),
+        "stats": medias.stats(),
+        "moteurs_sans_cle": list(leecher.MOTEURS),
+    })
+
+
+@app.post("/api/medias/tester")
+async def tester_medias_api() -> JSONResponse:
+    await medias.tester_disponibilite(tous=True)
+    return JSONResponse({"medias": medias.liste_medias(), "stats": medias.stats()})
+
+
+@app.get("/api/connaissances")
+async def liste_connaissances_api(q: str = "", categorie: str = "") -> JSONResponse:
+    return JSONResponse({
+        "items": medias.connaissances(q, categorie),
+        "categories": medias.categories(),
+        "stats": medias.stats(),
+    })
+
+
+@app.post("/api/connaissances/classer")
+async def classer_connaissances_api(d: DemandeClassification) -> JSONResponse:
+    if not fleet.FLOTTE.cles:
+        return JSONResponse({"erreur": "Arme d’abord tes clés API Agnes."}, status_code=503)
+    entries = [entry for entry in medias.connaissances(limite=max(1, min(d.limite, 100)))
+               if not entry.get("categorie")]
+    if not entries:
+        entries = medias.connaissances(limite=max(1, min(d.limite, 100)))
+    classes = await maitre.classer_avec_ia(entries)
+    total = medias.mettre_a_jour_classes(classes)
+    await BUS.publier({"type": "classification", "total": total})
+    return JSONResponse({"ok": True, "classes": total,
+                         "stats": medias.stats()})
 
 
 @app.post("/api/cles")

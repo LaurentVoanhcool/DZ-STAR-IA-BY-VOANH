@@ -41,6 +41,23 @@ La mémoire locale `memoire_algerienne.json` conserve le prénom et les observat
 
 Les graphiques ne reprennent pas les compteurs des moteurs de recherche. Ils sont construits uniquement à partir de valeurs numériques explicitement présentes dans un document source et rattachées à son URL. Si aucune donnée n’est suffisamment traçable, l’interface le dit et ne fabrique pas de graphique.
 
+## Médias RSS/Atom et base de connaissances
+
+Les moteurs de recherche existants sont vérifiés **sans clé API** : DuckDuckGo, Wikipédia FR/EN, Google News RSS, OpenAlex et Archive.org. Ils sont complétés par `server/medias_seed.json`, qui contient 19 médias français, européens et algériens avec leur flux public RSS ou Atom.
+
+Les flux retenus au test initial comprennent notamment TSA Algérie, Liberté Algérie, El Watan via Feedburner, Le Monde, Figaro, franceinfo, Libération, RFI, Euronews France, The Guardian et Courrier international — rubrique Algérie. Les candidats indisponibles restent dans la base avec leur statut mesuré pour permettre une revalidation ultérieure.
+
+`server/medias.py` utilise SQLite (`PROFILE\STARTRECK\medias.db`) pour :
+
+- mesurer la disponibilité, le délai et les erreurs de chaque flux ;
+- calculer une priorité globale à partir de la fiabilité éditoriale indicative, de la priorité du média et de la disponibilité ;
+- lire les flux RSS/Atom, filtrer les articles par pertinence et dédupliquer les URL ;
+- extraire le texte public des articles, avec repli sur le résumé du flux si la page est inaccessible ;
+- enregistrer les articles dans une base de connaissances consultable depuis le bouton **Connaissances** ;
+- classer les articles par catégories et tags avec l’IA, sans modifier les faits sources.
+
+Le bouton **Médias** permet de tester manuellement tous les flux. Les flux indisponibles ne sont pas utilisés. Les notes de fiabilité sont des indications éditoriales, pas une garantie de véracité : croiser les sources reste nécessaire.
+
 ## Animation et export
 
 Le bouton **ANIMER L’ÉMISSION** ouvre le lecteur existant, retravaillé avec les palettes algériennes. L’émission suit treize répliques :
@@ -70,6 +87,8 @@ server/
   maitre.py                  orchestration, 10 images, 13 répliques, archive
   agents.py                  charte algérienne et prompts sourcés
   memoire.py                 profil local et observations persistantes
+  medias.py                  SQLite, flux RSS/Atom, extraction et connaissances
+  medias_seed.json           registre des médias et de leurs flux publics
   fleet.py                   clés Agnes, quotas, quarantaine, images
   leecher.py                 recherche multi-sources
   scenes.py                  décors SVG animés, palettes algériennes
@@ -90,12 +109,26 @@ web/
 | `GET/POST /api/profil` | lire ou enregistrer le prénom local |
 | `POST /api/memoire` | ajouter une observation à la mémoire |
 | `POST /api/brouillon/analyser` | analyser le texte en cours de saisie |
+| `GET /api/medias` | registre, scores et disponibilité des médias |
+| `POST /api/medias/tester` | revalider les flux RSS/Atom |
+| `GET /api/connaissances` | rechercher/filtrer la base de connaissances |
+| `POST /api/connaissances/classer` | classer les articles avec l’IA |
 | `POST /api/mission` | `{ "question": "…", "prenom": "…" }` |
 | `GET /api/events` | flux SSE de production et de voix |
 | `GET /api/mission/{id}` | état, article, images, données et manifest |
 | `POST /api/mission/{id}/export` | `{ "format": "portrait|paysage" }` |
 | `GET /api/mission/{id}/film` | télécharger le MP4 rendu |
 | `GET /api/historique` | archive locale des missions |
+
+## Vérifications
+
+```bash
+python -m unittest discover -s tests -v
+python -m py_compile server/*.py
+node --check web/hud.js
+```
+
+Le thème **nuit** propose un habillage futuriste à grille et liserés algériens ; le thème clair conserve l’écran d’accueil blanc. Chaque bouton active aussi l’annonce vocale « [prénom], vive l’Algérie ! », sauf lorsque le son est coupé.
 
 ## Visuels et licences
 

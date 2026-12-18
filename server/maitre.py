@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import agents, fleet, leecher, memoire as memoire_store, scenes
+from . import agents, fleet, leecher, medias, memoire as memoire_store, scenes
 
 ARCHIVE_DIR = Path.home() / "STARTRECK"
 ARCHIVE = ARCHIVE_DIR / "missions.json"
@@ -127,6 +127,44 @@ def manifest_de(mission: "Mission") -> list[dict]:
             "decor": _decor(mission, f"{mission.question} {réplique.get('texte', '')}", index),
         })
     return film
+
+
+def filtrer_sources(docs: list[dict], question: str) -> list[dict]:
+    uniques: dict[str, dict] = {}
+    for doc in docs:
+        url = doc.get("url") or doc.get("titre", "")
+        if not url or url in uniques:
+            continue
+        doc = dict(doc)
+        doc["url"] = url
+        doc["pertinence"] = float(doc.get("pertinence") or medias.pertinence(question, doc))
+        doc["score_source"] = float(doc.get("score_source") or 50)
+        uniques[url] = doc
+    resultat = list(uniques.values())
+    pertinentes = [doc for doc in resultat if doc["pertinence"] > 0]
+    if pertinentes:
+        resultat = pertinentes
+    resultat.sort(key=lambda doc: (doc["pertinence"], doc["score_source"]), reverse=True)
+    return resultat[:40]
+
+
+async def classer_avec_ia(entries: list[dict]) -> list[dict]:
+    if not entries:
+        return []
+    payload = [{"url": entry.get("url", ""), "titre": entry.get("titre", ""),
+                "extrait": entry.get("texte", "")[:700]} for entry in entries[:30]]
+    prompt = agents.CLASSEMENT_CONNAISSANCES.format(
+        entries=json.dumps(payload, ensure_ascii=False))
+    try:
+        brut = await fleet.FLOTTE.call([{"role": "user", "content": prompt}], 900, 0.1)
+    except Exception:
+        return []
+    data = fleet.extraire_json(brut)
+    classes = data.get("classes", []) if isinstance(data, dict) else []
+    if not isinstance(classes, list):
+        return []
+    urls = {entry.get("url") for entry in entries}
+    return [item for item in classes if isinstance(item, dict) and item.get("url") in urls]
 
 
 class Mission:
@@ -254,9 +292,27 @@ class Maitre:
         async def publier(ev: dict) -> None:
             await self._publier(mission, ev)
 
-        mission.docs = await leecher.moissonner(mission.question, [], publier)
-        await self._publier(mission, {"type": "recherche_finie", "total": len(mission.docs)})
-        await self._dialogue(mission, f"{len(mission.docs)} documents sont réunis. Je vérifie ce qui peut être sourcé avant d’écrire.", "H")
+        resultats = await asyncio.gather(
+            leecher.moissonner(mission.question, [], publier),
+            medias.rechercher(mission.question, publier),
+            return_exceptions=True,
+        )
+        docs_libres = resultats[0] if isinstance(resultats[0], list) else []
+        docs_medias = resultats[1] if isinstance(resultats[1], list) else []
+        if isinstance(resultats[1], Exception):
+            await publier({"type": "media_erreur", "media": "Base RSS",
+                           "texte": str(resultats[1])[:180]})
+        mission.docs = filtrer_sources([*docs_libres, *docs_medias], mission.question)
+        classes = await classer_avec_ia([
+            doc for doc in mission.docs if str(doc.get("moteur", "")).startswith("rss_")
+        ])
+        if classes:
+            medias.mettre_a_jour_classes(classes)
+        await self._publier(mission, {
+            "type": "recherche_finie", "total": len(mission.docs),
+            "medias": len(docs_medias), "classes": len(classes),
+        })
+        await self._dialogue(mission, f"{len(mission.docs)} documents sont réunis et les sources sont priorisées. Je vérifie ce qui peut être sourcé avant d’écrire.", "H")
 
     async def produire(self, mission: Mission) -> None:
         mission.phase = mission.statut = "production"
@@ -279,8 +335,9 @@ class Maitre:
             async with sem:
                 await self._publier(mission, {"type": "agent_debut", "agent": expert["nom"], "section": part["n"], "titre": part["titre"]})
                 docs = "\n".join(
-                    f"- [{d.get('moteur', '')}] {d.get('titre', '')} ({d.get('url', '')}) {d.get('texte', '')[:280]}"
-                    for d in mission.docs[:14]
+                    f"- [{d.get('media') or d.get('moteur', '')}] {d.get('titre', '')} ({d.get('url', '')}) "
+                    f"fiabilité={d.get('fiabilite', 'n/a')} score={d.get('score_source', 'n/a')} {d.get('texte', '')[:280]}"
+                    for d in mission.docs[:20]
                 ) or "(aucune)"
                 brut = await fleet.FLOTTE.call([{
                     "role": "user",

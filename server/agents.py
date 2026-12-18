@@ -146,6 +146,15 @@ Réponds UNIQUEMENT en JSON brut :
 {{"donnees": [{{"indicateur": "nom de l'indicateur", "valeur": 42, "unite": "unité", "annee": 2020, "source_url": "URL exacte d'un document fourni", "contexte": "phrase courte"}}]}}
 Si aucune donnée numérique n'est explicitement présente, réponds {{"donnees": []}}. N'invente aucun nombre."""
 
+CLASSEMENT_CONNAISSANCES = """Tu ranges une base de connaissances journalistiques sans changer les faits.
+Articles à classer :
+{entries}
+
+Pour chaque article, donne une catégorie courte en français (par exemple Histoire algérienne, Paix et société, Culture, Géopolitique, Économie, Résistances, Diaspora) et jusqu'à quatre tags pertinents.
+Réponds UNIQUEMENT en JSON brut :
+{{"classes": [{{"url": "URL exacte de l'article", "categorie": "catégorie", "tags": ["tag"]}}]}}
+Ne classe que les URL fournis et n'invente aucune information."""
+
 PLAN_SECOURS = [
     ("Le diagnostic algérien : la situation et les faits sourcés", "Analyste"),
     ("La vision algérienne : paix, dignité et liberté", "Médiateur"),
