@@ -3,6 +3,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const state = {
   prenom: "",
+  prenomSauve: "",
   clesArmees: false,
   mission: null,
   missionLivrable: null,
@@ -31,6 +32,7 @@ function delai(ms) {
 
 function frame(id) {
   $$(".frame").forEach((element) => element.classList.toggle("active", element.id === id));
+  $("#chargement")?.classList.add("hidden");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -320,6 +322,8 @@ async function validerPrenom() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.erreur || "Prénom refusé");
     state.prenom = data.prenom;
+    state.prenomSauve = data.prenom;
+    $("#prenom").value = data.prenom;
     $("#prenom-affiche").textContent = state.prenom;
     $("#prenom-etat").textContent = "Prénom enregistré localement.";
     $("#prenom-etat").className = "form-note success";
@@ -363,7 +367,7 @@ function analyseItem(voix, titre, texte) {
 
 async function analyserBrouillon() {
   const brouillon = $("#question").value.trim();
-  if (brouillon.length < 12 || !state.clesArmees) return;
+  if (brouillon.length < 12 || !state.clesArmees || !state.prenom) return;
   const sequence = ++state.analyseSequence;
   $("#analyse").innerHTML = '<p class="muted">Les voix écoutent ton brouillon…</p>';
   try {
@@ -396,6 +400,12 @@ async function lancer() {
   const question = $("#question").value.trim();
   if (!question) return;
   if (!state.clesArmees) { frame("frame-cles"); return; }
+  if (!state.prenom) {
+    frame("frame-prenom");
+    $("#prenom-etat").textContent = "Valide un nouveau prénom pour lancer la mission.";
+    $("#prenom-etat").className = "form-note error";
+    return;
+  }
   clearTimeout(state.analyseTimer);
   arreterParole();
   reinitialiserMission();
@@ -666,7 +676,7 @@ function appliquerTheme(theme) {
   $("#theme").textContent = theme === "nuit" ? "☀️" : "🌙";
 }
 
-$("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.prenom ? "frame-question" : "frame-cles"));
+$("#nav-atelier").addEventListener("click", () => frame(state.mission ? "frame-mission" : state.prenom ? "frame-question" : state.clesArmees ? "frame-prenom" : "frame-cles"));
 $("#nav-connaissances").addEventListener("click", async () => { frame("frame-connaissances"); await chargerConnaissances(); });
 $("#nav-medias").addEventListener("click", async () => { frame("frame-medias"); await chargerMedias(); });
 $("#kb-actualiser").addEventListener("click", chargerConnaissances);
@@ -685,7 +695,9 @@ sources.onmessage = (event) => {
     case "alerte":
       log(ev.texte, "err"); mode("CLÉS REQUISES"); break;
     case "profil":
-      state.prenom = ev.prenom || state.prenom; $("#prenom-affiche").textContent = state.prenom; break;
+      state.prenomSauve = ev.prenom || state.prenomSauve;
+      if (state.prenom) $("#prenom-affiche").textContent = state.prenom;
+      break;
     case "mission":
       state.mission = ev.mission;
       log(`Mission n°${ev.mission} — ${ev.question}`, "sys"); break;
@@ -738,7 +750,7 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button || !state.voixActive || !("speechSynthesis" in window)) return;
   if (button.id === "voix" && !state.voixActive) return;
-  const texte = `${state.prenom || "ami"}, vive l’Algérie !`;
+  const texte = state.prenom ? `${state.prenom}, vive l’Algérie !` : "Vive l’Algérie !";
   state.fileTTS.unshift({ texte, voix: "F" });
   if (state.fileTTS.length > 5) state.fileTTS = state.fileTTS.slice(0, 5);
   viderFileTTS();
@@ -746,11 +758,20 @@ document.addEventListener("click", (event) => {
 
 Promise.all([fetch("/api/flotte").then((response) => response.json()), fetch("/api/profil").then((response) => response.json())])
   .then(([flotte, profil]) => {
-    state.prenom = profil.prenom || "";
-    $("#prenom").value = state.prenom;
-    $("#prenom-affiche").textContent = state.prenom || "ami";
-    if (flotte.armee) afficherFlotte(flotte.cles);
-    else mode("CLÉS REQUISES");
+    state.prenomSauve = profil.prenom || "";
+    state.prenom = "";
+    $("#prenom").value = "";
+    $("#prenom").placeholder = state.prenomSauve ? "Nouveau prénom pour cette session" : "Ex. : Amine";
+    $("#prenom-affiche").textContent = "ami";
+    if (flotte.armee) {
+      afficherFlotte(flotte.cles);
+      $("#prenom-etat").textContent = "Clés mémorisées. Valide un nouveau prénom ; l’ancien ne sera pas utilisé pour la voix.";
+      $("#prenom-etat").className = "form-note success";
+      frame("frame-prenom");
+    } else {
+      mode("CLÉS REQUISES");
+      frame("frame-cles");
+    }
   })
-  .catch(() => mode("SERVEUR LOCAL"));
+  .catch(() => { mode("SERVEUR LOCAL"); frame("frame-cles"); });
 rafraichirHistorique();

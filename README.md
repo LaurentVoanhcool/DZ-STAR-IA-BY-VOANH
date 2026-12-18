@@ -24,6 +24,8 @@ Le serveur reste lié à `127.0.0.1`. Les clés, l’archive et la mémoire sont
 3. **Rencontre** : les voix femme et homme jouent la courte mise en scène d’accueil, avec le bouton pour couper ou réactiver le son.
 4. **Question** : le champ multi-lignes reçoit le projet. Pendant la saisie, une analyse temporisée reformule la demande, propose des questions parallèles et commente le prénom sans stéréotype. Le bouton principal lance la production réelle.
 
+Au démarrage, si les clés sont déjà sauvegardées, l’écran des clés et l’accueil complet sont ignorés : l’application ouvre directement le cadre du prénom. Le prénom sauvegardé n’est pas réutilisé automatiquement pour la voix de la session. Tant qu’un nouveau prénom n’est pas validé, chaque bouton dit uniquement **« Vive l’Algérie ! »**. Après validation, la personnalisation utilise le nouveau prénom.
+
 Les voix utilisent les voix françaises disponibles dans le navigateur via `speechSynthesis`. Elles ne sont pas exportées dans le MP4.
 
 ## Article et mémoire algérienne
