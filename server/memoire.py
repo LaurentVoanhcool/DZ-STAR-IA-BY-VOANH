@@ -89,14 +89,15 @@ def ajouter_observation(observation: str, source: str = "utilisateur") -> dict:
     return sauver(data)
 
 
-def contexte() -> str:
+def contexte(prenom: str | None = None) -> str:
     data = charger()
+    nom_session = data.get("prenom", "") if prenom is None else prenom
     observations = "\n".join(
         f"- {item.get('texte', '')} ({item.get('source', 'utilisateur')})"
         for item in data["observations"][-30:]
     ) or "- Aucune observation enregistrée pour le moment."
     return (
-        f"Prénom de l'utilisateur : {data.get('prenom') or 'non communiqué'}.\n"
+        f"Prénom de l'utilisateur : {nom_session or 'non communiqué'}.\n"
         f"Valeurs à faire vivre avec nuance : {', '.join(data.get('valeurs', VALEURS))}.\n"
         f"Mémoire enrichie avec l'utilisateur :\n{observations}"
     )

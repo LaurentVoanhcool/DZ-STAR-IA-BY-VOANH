@@ -68,6 +68,7 @@ a { color: var(--vert); }
 }
 .sound-button:hover, .secondary:hover, .format-buttons button:hover { background: var(--vert-clair); }
 #app { width: min(1180px, calc(100% - 36px)); margin: 0 auto; padding: 42px 0 90px; }
+.chargement { display: flex; min-height: 55vh; flex-direction: column; align-items: center; justify-content: center; gap: 22px; color: var(--vert); font-size: 1.35rem; font-weight: 800; }
 .frame { display: none; animation: appear .45s ease both; }
 .frame.active { display: block; }
 @keyframes appear { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }

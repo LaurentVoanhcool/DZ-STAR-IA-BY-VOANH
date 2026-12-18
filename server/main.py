@@ -240,12 +240,12 @@ async def analyser_brouillon(d: DemandeAnalyse) -> JSONResponse:
         return JSONResponse({"question_reformulee": "", "questions_femmes": [],
                              "analyse_prenom": "", "remarques_homme": ""})
     try:
-        prenom = memoire.nettoyer_prenom(d.prenom) or memoire.charger().get("prenom", "ami")
+        prenom = memoire.nettoyer_prenom(d.prenom) or "ami"
     except ValueError:
         prenom = "ami"
     prompt = agents.ANALYSE_SAISIE.format(
         prenom=prenom or "ami", brouillon=brouillon,
-        memoire_algerienne=memoire.contexte())
+        memoire_algerienne=memoire.contexte(prenom))
     try:
         brut = await fleet.FLOTTE.call(
             [{"role": "user", "content": prompt}], 700, 0.4)

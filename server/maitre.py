@@ -171,10 +171,10 @@ class Mission:
     def __init__(self, mid: int, question: str, consignes: str = "", ancien_article: str = "", prenom: str = ""):
         self.id = mid
         self.question = question
-        self.prenom = memoire_store.nettoyer_prenom(prenom) or memoire_store.charger().get("prenom", "")
+        self.prenom = memoire_store.nettoyer_prenom(prenom)
         self.contrat = {"kind": "document", "type": "article algérien", "formulation": ""}
         self.memoire = self._texte_memoire(consignes, ancien_article)
-        self.memoire_algerienne = memoire_store.contexte()
+        self.memoire_algerienne = memoire_store.contexte(self.prenom)
         self.plan: dict = {}
         self.docs: list[dict] = []
         self.sections: list[dict] = []
