@@ -28,9 +28,11 @@ def trouver_ffmpeg() -> str | None:
     exe = shutil.which("ffmpeg")
     if exe:
         return exe
-    local = (Path.home() / "AppData" / "Local" / "STARSHIP" / "ffmpeg"
-             / "bin" / "ffmpeg.exe")
-    return str(local) if local.exists() else None
+    candidats = [
+        Path.home() / "AppData" / "Local" / "DZ-STAR-IA" / "ffmpeg" / "bin" / "ffmpeg.exe",
+        Path.home() / "AppData" / "Local" / "STARSHIP" / "ffmpeg" / "bin" / "ffmpeg.exe",
+    ]
+    return next((str(chemin) for chemin in candidats if chemin.exists()), None)
 
 
 def trouver_police() -> str | None:
@@ -55,20 +57,26 @@ def _duree(texte: str, role: str) -> float:
 
 
 def _texte_scene(texte: str, largeur: int, role: str) -> tuple[str, int]:
-    """drawtext n'enroule pas le texte : on pré-découpe en lignes, et on
-    coupe une scène qui déborderait."""
-    par_ligne = 30 if largeur < 1200 else 46
-    taille = 46
-    if role == "titre":
-        par_ligne = 18 if largeur < 1200 else 28
-        taille = 88
+    """Pré-enroule le texte et réduit la police pour garder la scène dans le cadre."""
+    titre = role == "titre"
+    tailles = [88, 72, 60, 48] if titre else [46, 40, 34, 28, 24]
+    max_lignes = 5 if titre else (12 if largeur < 1200 else 7)
     lignes: list[str] = []
-    for paragraphe in (texte or "").splitlines():
-        lignes.extend(textwrap.wrap(paragraphe, par_ligne) or [""])
-    final = "\n".join(lignes)
-    if len(final) > 640:
-        final = final[:640].rsplit(" ", 1)[0] + "…"
-    return final, taille
+    taille = tailles[-1]
+    for candidat in tailles:
+        taille = candidat
+        par_ligne = max(12, int(largeur * .88 / (taille * .55)))
+        lignes = []
+        for paragraphe in (texte or "").splitlines():
+            lignes.extend(textwrap.wrap(
+                paragraphe, par_ligne, break_long_words=True,
+                break_on_hyphens=True) or [""])
+        if len(lignes) <= max_lignes:
+            break
+    if len(lignes) > max_lignes:
+        lignes = lignes[:max_lignes]
+        lignes[-1] = lignes[-1].rstrip() + "…"
+    return "\n".join(lignes), taille
 
 
 def _zoompan(index: int, duree: float, W: int, H: int) -> str:

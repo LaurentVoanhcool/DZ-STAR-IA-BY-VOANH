@@ -1,21 +1,15 @@
-"""STARTRECK — le MAÎTRE (production réelle) : contrat de livrable, plan,
-recherche parallèle, fan-out des experts synchronisé sur la flotte (10 clés
-→ 20 écritures simultanées), comité de lecture avec réécriture des sections
-faibles, illustration Agnes généreuse (couverture + TOUTES les sections,
-insérées dans l'article), graphiques à vraies données, archive des missions
-et manifest d'animation (diaporama 2 voix lié au contenu réel). Chaque
-action publie un événement et une réplique TTS ancrée dans ce qui vient
-d'être trouvé ou fait — jamais de phrase pré-enregistrée creuse."""
+"""Orchestration des articles DZ-STAR-IA, de leurs voix et de leur animation."""
 from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import agents, fleet, leecher, scenes
+from . import agents, fleet, leecher, memoire as memoire_store, scenes
 
 ARCHIVE_DIR = Path.home() / "STARTRECK"
 ARCHIVE = ARCHIVE_DIR / "missions.json"
@@ -23,33 +17,24 @@ MOTS_PAR_SCENE = 35
 MAX_SCENES = 48
 
 MOTIFS = [
-    ("oeuvre", "roman", ["roman", "polar", "thriller", "nouvelle", "conte",
-                         "fiction", "récit", "scénario"]),
+    ("oeuvre", "roman", ["roman", "polar", "thriller", "nouvelle", "conte", "fiction", "récit", "scénario"]),
     ("oeuvre", "poème", ["poème", "poésie", "poesie", "haïku"]),
     ("oeuvre", "chanson", ["chanson", "paroles de", "texte de chanson"]),
-    ("code", "code source", ["code source", "code ", "programme", "script",
-                             "application", "app ", "site web", "site vitrine",
-                             "landing page", "jeu ", "api "]),
-    ("document", "manuel stratégique", ["manuel stratégique", "playbook",
-                                        "texte stratégique", "document "
-                                        "stratégique", "stratégie complète",
-                                        "stratégie d"]),
-    ("document", "agenda opérationnel", ["agenda", "planning", "rétroplanning",
-                                         "calendrier de campagne"]),
-    ("document", "étude", ["étude de marché", "etude de marche",
-                           "business plan", "étude "]),
-    ("document", "article de presse", ["article de presse", "article de "
-                                       "journal"]),
+    ("code", "code source", ["code source", "code ", "programme", "script", "application", "app ", "site web", "site vitrine", "landing page", "jeu ", "api "]),
+    ("document", "manuel stratégique", ["manuel stratégique", "playbook", "texte stratégique", "document stratégique", "stratégie complète", "stratégie d"]),
+    ("document", "agenda opérationnel", ["agenda", "planning", "rétroplanning", "calendrier de campagne"]),
+    ("document", "étude", ["étude de marché", "etude de marche", "business plan", "étude "]),
+    ("document", "article de presse", ["article de presse", "article de journal"]),
     ("document", "manuel", ["manuel", "guide ", "mode d'emploi", "protocole"]),
-    ("document", "article de fond", ["article", "essai", "analyse",
-                                     "enquête", "enquete"]),
+    ("document", "article de fond", ["article", "essai", "analyse", "enquête", "enquete"]),
 ]
+
 STYLES = [
-    "editorial magazine illustration, dramatic lighting, rich texture",
-    "Aron Wiesenfeld style, cinematic narrative painting, muted realism",
-    "Edward Hopper style, stark light and shadow, quiet melancholy",
-    "Moebius style, ligne claire, vast surreal composition",
-    "Enki Bilal style, chalky gritty textures, steel-blue palette",
+    "Algerian editorial illustration, white and green geometry, red accents, warm Mediterranean light",
+    "Algerian contemporary artistic documentary style, kasbah textures, atlas landscapes, elegant composition",
+    "Algerian graphic art inspired by geometric motifs, green white and red palette, no text",
+    "Contemporary Algerian portrait and landscape illustration, respectful clothing, natural light",
+    "Algerian cultural magazine illustration, intricate geometric patterns, hopeful humanist tone",
 ]
 
 
@@ -62,105 +47,105 @@ def contrat_de(question: str) -> dict:
     return {"kind": "document", "type": "article de fond", "formulation": ""}
 
 
-def contrat_texte(contrat: dict) -> str:
+def contrat_texte(contrat: dict) -> dict | str:
     if contrat.get("formulation"):
-        return (f"un {contrat['type']} ({contrat['kind']}) — exigé par la "
-                f"formulation « {contrat['formulation']} »")
+        return f"un {contrat['type']} ({contrat['kind']}) — exigé par la formulation « {contrat['formulation']} »"
     return f"un {contrat['type']} ({contrat['kind']})"
 
 
 def voix_de(nom: str) -> str:
-    """Deux voix au fil de la mission : le maître parle d'une voix, chaque
-    expert de l'autre (stable par nom)."""
-    return "H" if (nom or "MAÎTRE") == "MAÎTRE" else \
-        ("F" if sum(map(ord, nom)) % 2 == 0 else "H")
+    if (nom or "").upper() in {"IA FEMME", "FEMME"}:
+        return "F"
+    if (nom or "").upper() in {"IA HOMME", "HOMME", "MAÎTRE"}:
+        return "H"
+    return "H" if (nom or "MAÎTRE") == "MAÎTRE" else ("F" if sum(map(ord, nom)) % 2 == 0 else "H")
 
 
 def _scinder(texte: str, mots_par_scene: int = MOTS_PAR_SCENE) -> list[str]:
-    """Découpe un texte en scènes courtes (~35 mots), aux frontières de
-    phrases quand c'est possible."""
     phrases = re.findall(r"[^.!?…]+[.!?…]?", texte or "")
-    scenes, courant = [], ""
-    for p in phrases:
-        p = p.strip()
-        if not p:
+    résultat, courant = [], ""
+    for phrase in phrases:
+        phrase = phrase.strip()
+        if not phrase:
             continue
-        if len((courant + " " + p).split()) > mots_par_scene and courant:
-            scenes.append(courant.strip())
-            courant = p
+        if len((courant + " " + phrase).split()) > mots_par_scene and courant:
+            résultat.append(courant.strip())
+            courant = phrase
         else:
-            courant = (courant + " " + p).strip()
+            courant = (courant + " " + phrase).strip()
     if courant.strip():
-        scenes.append(courant.strip())
-    return scenes or [texte.strip()]
+        résultat.append(courant.strip())
+    return résultat or [texte.strip()]
+
+
+def _image(mission: "Mission", nom: str) -> str | None:
+    return next((img for img in mission.images if Path(img).stem == nom), None)
+
+
+def _decor(mission: "Mission", texte: str, sel: int = 0) -> dict:
+    type_, palette = scenes.motif_de(texte, mission.id + sel)
+    if any(mot in (texte or "").lower() for mot in ("algér", "alger", "kasbah", "atlas", "sahara", "résistance", "resistance")):
+        type_ = "montagne" if "atlas" in (texte or "").lower() or "sahara" in (texte or "").lower() else "ville"
+        palette = "algerie"
+    return {"type": type_, "palette": palette, "graine": mission.id + sel}
+
+
+def _emission_secours(mission: "Mission") -> list[dict]:
+    prenom = mission.prenom or "ami"
+    references = "; ".join(d.get("titre", "") for d in mission.docs[:3] if d.get("titre"))
+    references = references or "les sources réunies pour cette mission"
+    titres = [
+        ("F", f"Ta question, {prenom}, est : « {mission.question} ». Je la reformule pour en saisir l’essentiel."),
+        ("H", "Quelles questions plus profondes cela ouvre-t-il, et d’où vient ce sujet dans la tradition algérienne ?"),
+        ("F", "Voici une première solution, à construire avec des faits et des écoute mutuelle."),
+        ("H", "Pour la mettre en place, commençons par des actions concrètes, mesurables et partagées."),
+        ("F", "L’Algérie peut influencer le débat international par sa mémoire, sa culture et sa exigence de paix."),
+        ("H", "En Algérie, optimisons cela par la transmission, la coopération et l’évaluation des résultats."),
+        ("F", f"Une chanson algérienne peut éclairer ce sujet ; je m’appuie sur les références réunies : {references}."),
+        ("H", "Je ne reproduis pas de paroles non vérifiées ; je privilégie le sens et la source de la chanson."),
+        ("F", "Un penseur algérien nous aide à regarder cette question avec hauteur et responsabilité."),
+        ("H", "Les femmes de la résistance algérienne nous rappellent que la dignité se défend aussi par la parole."),
+        ("F", f"{prenom}, aide l’Algérie, le monde et l’humanité avec cette exigence de liberté et de dignité."),
+        ("H", "Je te bénis, {prenom}, et t’invite à poser une nouvelle question pour approfondir.".format(prenom=prenom)),
+        ("F", "Quelle question importante vas-tu poser à l’IA pour aller plus loin ?"),
+    ]
+    return [{"voix": voix, "texte": texte} for voix, texte in titres]
 
 
 def manifest_de(mission: "Mission") -> list[dict]:
-    """Le film : le VRAI livrable découpé en scènes, chaque scène portée
-    par une voix (le maître introduit, les experts exposent), habillée par
-    l'image Agnes de la section et un décor SVG cinématique animé choisi
-    d'après le sujet (cosmos, océan, montagne, ville, abstrait)."""
-    images = {Path(img).stem: img for img in mission.images}
-    titre = (mission.article.split("\n")[0].lstrip("# ").strip()
-             if mission.article else mission.question)
-    type_g, pal_g = scenes.motif_de(mission.question, mission.id)
-    film: list[dict] = [{
-        "speaker": "GÉNÉRIQUE", "voix": "H", "role": "titre",
-        "texte": titre,
-        "image": images.get("couverture"),
-        "decor": {"type": type_g, "palette": pal_g, "graine": mission.id}}]
-    if mission.article:
-        chapo = ""
-        for bloc in mission.article.split("\n\n"):
-            bloc = bloc.strip()
-            if bloc and not bloc.startswith(("#", "![", "##", "§")):
-                chapo = bloc[:400]
-                break
-        if chapo:
-            film.append({
-                "speaker": "MAÎTRE", "voix": "H", "role": "chapo",
-                "texte": chapo, "image": images.get("couverture"),
-                "decor": {"type": type_g, "palette": pal_g,
-                          "graine": mission.id}})
-    for s in mission.sections:
-        img = images.get(f"section_{s['n']}")
-        type_s, pal_s = scenes.motif_de(f"{s['titre']} {mission.question}",
-                                        mission.id * 100 + s["n"])
-        morceaux = _scinder(s["texte"])
-        for i, morceau in enumerate(morceaux):
-            film.append({
-                "speaker": s["agent"], "voix": voix_de(s["agent"]),
-                "role": "exposé",
-                "texte": (f"Section {s['n']}, {s['titre']}. {morceau}"
-                          if i == 0 else morceau),
-                "image": img if i == 0 else None,
-                "decor": {"type": type_s, "palette": pal_s,
-                          "graine": mission.id * 100 + s["n"]}})
-        if len(film) >= MAX_SCENES:
-            break
-    film.append({
-        "speaker": "GÉNÉRIQUE", "voix": "H", "role": "générique de fin",
-        "texte": f"Fin du film — {titre[:80]}. STARTRECK : comité "
-                 "multi-agents, recherche réelle, écriture parallèle, "
-                 "images Agnes.",
-        "image": images.get("couverture"),
-        "decor": {"type": type_g, "palette": pal_g, "graine": mission.id}})
-    return film[:MAX_SCENES + 2]
+    repliques = mission.emission or _emission_secours(mission)
+    couverture = _image(mission, "image_01")
+    film = []
+    for index, réplique in enumerate(repliques[:MAX_SCENES]):
+        voix = réplique.get("voix", "F" if index % 2 == 0 else "H")
+        film.append({
+            "speaker": "IA FEMME" if voix == "F" else "IA HOMME",
+            "voix": voix,
+            "role": "émission",
+            "texte": réplique.get("texte", ""),
+            "image": couverture if index == 0 else (_image(mission, f"image_{(index % 10) + 1:02d}")),
+            "decor": _decor(mission, f"{mission.question} {réplique.get('texte', '')}", index),
+        })
+    return film
 
 
 class Mission:
-    def __init__(self, mid: int, question: str, consignes: str = "",
-                 ancien_article: str = ""):
+    def __init__(self, mid: int, question: str, consignes: str = "", ancien_article: str = "", prenom: str = ""):
         self.id = mid
         self.question = question
-        self.contrat = contrat_de(question)
+        self.prenom = memoire_store.nettoyer_prenom(prenom) or memoire_store.charger().get("prenom", "")
+        self.contrat = {"kind": "document", "type": "article algérien", "formulation": ""}
         self.memoire = self._texte_memoire(consignes, ancien_article)
+        self.memoire_algerienne = memoire_store.contexte()
         self.plan: dict = {}
         self.docs: list[dict] = []
         self.sections: list[dict] = []
         self.article: str = ""
         self.charts: list[dict] = []
+        self.donnees: list[dict] = []
+        self.data_note = ""
         self.images: list[str] = []
+        self.emission: list[dict] = []
         self.manifest: list[dict] = []
         self.statut = "en attente"
         self.phase = ""
@@ -168,13 +153,9 @@ class Mission:
 
     @staticmethod
     def _texte_memoire(consignes: str, ancien_article: str) -> str:
-        """La mémoire de réécriture : les consignes de l'utilisateur et les
-        extraits de l'ancienne version, injectés dans chaque prompt."""
         if not (consignes or "").strip():
             return ""
-        return agents.MEMOIRE.format(
-            consignes=consignes.strip()[:600],
-            ancien=(ancien_article or "")[:3500])
+        return agents.MEMOIRE.format(consignes=consignes.strip()[:600], ancien=(ancien_article or "")[:3500])
 
 
 def charger_archive() -> list[dict]:
@@ -188,25 +169,27 @@ def charger_archive() -> list[dict]:
 def sauver_archive(missions: list[dict]) -> None:
     try:
         ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
-        ARCHIVE.write_text(json.dumps({"missions": missions[-100:]},
-                                      ensure_ascii=False, indent=1),
-                           encoding="utf-8")
+        ARCHIVE.write_text(json.dumps({"missions": missions[-100:]}, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception:
         pass
 
 
 def archiver(mission: Mission) -> None:
-    """Chaque mission est archivée (question modifiable, supprimable,
-    relançable) — les questions ne disparaissent plus."""
     entrees = [m for m in charger_archive() if m.get("id") != mission.id]
     entrees.append({
-        "id": mission.id, "question": mission.question,
+        "id": mission.id,
+        "question": mission.question,
+        "prenom": mission.prenom,
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "statut": mission.statut, "titre": (mission.article.split("\n")[0]
-                                            .lstrip("# ").strip()[:120]
-                                            if mission.article else ""),
-        "article": mission.article, "images": mission.images,
-        "charts": mission.charts, "manifest": mission.manifest})
+        "statut": mission.statut,
+        "titre": (mission.article.split("\n")[0].lstrip("# ").strip()[:120] if mission.article else ""),
+        "article": mission.article,
+        "images": mission.images,
+        "charts": mission.charts,
+        "donnees": mission.donnees,
+        "data_note": mission.data_note,
+        "manifest": mission.manifest,
+    })
     sauver_archive(entrees)
 
 
@@ -219,302 +202,274 @@ class Maitre:
         ev.setdefault("t", round(time.monotonic() - mission.t0, 1))
         await self.bus.publier(ev)
 
-    async def _dire(self, mission: Mission, phrase: str, agent: str,
-                    type_: str = "info") -> None:
-        await self._publier(mission, {"type": type_, "agent": agent,
-                                      "texte": phrase})
-        await self._publier(mission, {"type": "tts", "texte": phrase,
-                                      "voix": voix_de(agent)})
+    async def _dire(self, mission: Mission, phrase: str, agent: str, type_: str = "info") -> None:
+        await self._publier(mission, {"type": type_, "agent": agent, "texte": phrase})
+        await self._publier(mission, {"type": "tts", "texte": phrase, "voix": voix_de(agent)})
 
-    async def _llm(self, mission: Mission, prompt: str, max_tokens: int = 2400,
-                   temperature: float = 0.7):
-        reponse = await fleet.FLOTTE.call(
-            [{"role": "user", "content": prompt}], max_tokens, temperature)
-        await self._publier(mission, {"type": "flotte",
-                                      "cles": fleet.FLOTTE.stats()})
+    async def _dialogue(self, mission: Mission, phrase: str, voix: str) -> None:
+        await self._publier(mission, {"type": "dialogue", "agent": "IA FEMME" if voix == "F" else "IA HOMME", "voix": voix, "texte": phrase})
+        await self._publier(mission, {"type": "tts", "texte": phrase, "voix": voix})
+
+    async def _llm(self, mission: Mission, prompt: str, max_tokens: int = 2400, temperature: float = 0.7):
+        reponse = await fleet.FLOTTE.call([{"role": "user", "content": prompt}], max_tokens, temperature)
+        await self._publier(mission, {"type": "flotte", "cles": fleet.FLOTTE.stats()})
         return fleet.extraire_json(reponse), reponse
 
-    # ————— phase 1 : plan —————
     async def planifier(self, mission: Mission) -> None:
-        mission.phase = "plan"
-        mission.statut = "plan"
-        contrat = contrat_texte(mission.contrat)
-        sujet = mission.question[:70]
-        if mission.memoire:
-            consignes = mission.memoire.split("Ses consignes : ")[1]
-            consignes = consignes.split("\n")[0][:90]
-            await self._dire(mission,
-                             f"Réécriture demandée : « {consignes} ». Je "
-                             f"reprends la mission sur « {sujet} » avec l'"
-                             "ancienne version en mémoire — nouveau plan, "
-                             "nouvelle recherche, réécriture complète.",
-                             "MAÎTRE")
-        else:
-            await self._dire(mission,
-                             f"Pour « {sujet} » : livrable verrouillé — "
-                             f"{contrat}. Je compose le plan et j'arme la "
-                             "flotte.", "MAÎTRE")
+        mission.phase = mission.statut = "plan"
+        await self._dialogue(mission, f"{mission.prenom or 'ami'}, je prépare un article algérien pour ta question.", "H")
         prompt = agents.MAITRE.format(
-            question=mission.question, contrat=contrat)
+            question=mission.question,
+            contrat=contrat_texte(mission.contrat),
+            prenom=mission.prenom or "ami",
+            charte=agents.CHARTE_ALGERIENNE,
+            memoire_algerienne=mission.memoire_algerienne,
+        )
         if mission.memoire:
             prompt += "\n\n" + mission.memoire
         data, _ = await self._llm(mission, prompt)
-        if not isinstance(data, dict) or not data.get("plan"):
-            data, _ = await self._llm(mission, prompt +
-                "\nRAPPEL ABSOLU : JSON brut uniquement.", 2400, 0.3)
-        if not isinstance(data, dict) or not data.get("plan"):
+        if not isinstance(data, dict) or not isinstance(data.get("plan"), list) or not data["plan"]:
+            data, _ = await self._llm(mission, prompt + "\nRAPPEL ABSOLU : JSON brut uniquement.", 2400, 0.3)
+        if not isinstance(data, dict) or not isinstance(data.get("plan"), list) or not data["plan"]:
             data = self._plan_secours(mission)
         mission.plan = data
-        await self._publier(mission, {"type": "plan", "plan": mission.plan,
-                                      "contrat": mission.contrat})
-        await self._dire(mission,
-                         f"Plan prêt pour « {sujet} » : "
-                         f"{len(mission.plan['plan'])} sections, "
-                         f"{len(mission.plan.get('agents', []))} experts. "
-                         "La recherche démarre.", "MAÎTRE")
+        await self._publier(mission, {"type": "plan", "plan": mission.plan, "contrat": mission.contrat})
+        await self._dialogue(mission, f"Le plan est prêt : {len(mission.plan['plan'])} sections. Je lance la recherche des sources.", "H")
 
     def _plan_secours(self, mission: Mission) -> dict:
         titres = agents.PLAN_SECOURS
-        return {"maitre": "MAÎTRE DE FLOTTE",
-                "type_contenu": mission.contrat["type"],
-                "public": "l'équipe qui exécute",
-                "strategie": "plan produit de secours",
-                "agents": [{"nom": n, "domaine": mission.question[:60],
-                            "angle": t} for t, n in titres[:3]],
-                "plan": [{"n": i + 1, "titre": t, "agent": n, "angle": t}
-                         for i, (t, n) in enumerate(titres[:5])]}
+        return {
+            "maitre": "MAÎTRE DE FLOTTE DZ-STAR-IA",
+            "type_contenu": "article algérien",
+            "public": "lecteur francophone",
+            "strategie": "plan produit de secours, sources à vérifier",
+            "agents": [{"nom": n, "domaine": mission.question[:60], "angle": t} for t, n in titres[:3]],
+            "plan": [{"n": i + 1, "titre": t, "agent": n, "angle": t} for i, (t, n) in enumerate(titres[:5])],
+        }
 
-    # ————— phase 2 : recherche —————
     async def rechercher(self, mission: Mission) -> None:
-        mission.phase = "recherche"
-        mission.statut = "recherche"
-        await self._dire(mission,
-                         "Flotte de recherche lancée sur tous les moteurs.",
-                         "MAÎTRE")
+        mission.phase = mission.statut = "recherche"
+        await self._dialogue(mission, "Je rassemble des documents algériens et internationaux pour vérifier les références.", "F")
 
         async def publier(ev: dict) -> None:
             await self._publier(mission, ev)
-        mission.docs = await leecher.moissonner(mission.question, [], publier)
-        await self._publier(mission, {"type": "recherche_finie",
-                                      "total": len(mission.docs)})
-        compte: dict[str, int] = {}
-        for d in mission.docs:
-            compte[d.get("moteur", "?")] = compte.get(d.get("moteur", "?"), 0) + 1
-        bilan = ", ".join(f"{k} {v}" for k, v in sorted(compte.items()))
-        premier = mission.docs[0]["titre"][:90] if mission.docs else ""
-        await self._dire(mission,
-                         f"{len(mission.docs)} documents réunis ({bilan}). "
-                         f"Premier signal : « {premier} ». "
-                         "Les experts écrivent en parallèle.", "MAÎTRE")
 
-    # ————— phase 3 : production parallèle —————
+        mission.docs = await leecher.moissonner(mission.question, [], publier)
+        await self._publier(mission, {"type": "recherche_finie", "total": len(mission.docs)})
+        await self._dialogue(mission, f"{len(mission.docs)} documents sont réunis. Je vérifie ce qui peut être sourcé avant d’écrire.", "H")
+
     async def produire(self, mission: Mission) -> None:
-        mission.phase = "production"
-        mission.statut = "production"
+        mission.phase = mission.statut = "production"
         plan = mission.plan
         agent_par_nom = {a.get("nom", ""): a for a in plan.get("agents", [])}
         contrat = contrat_texte(mission.contrat)
         resumes: list[str] = []
-        sem = asyncio.Semaphore(max(2, min(24, len(fleet.FLOTTE.cles)
-                                           * fleet.PARALLEL_PAR_CLE)))
+        sem = asyncio.Semaphore(max(2, min(24, len(fleet.FLOTTE.cles) * fleet.PARALLEL_PAR_CLE)))
 
         def expert_de(part: dict) -> dict:
-            e = dict(agent_par_nom.get(part.get("agent", "")) or {})
-            return {"nom": e.get("nom") or part.get("agent") or "Expert",
-                    "domaine": e.get("domaine") or mission.question[:60],
-                    "angle": e.get("angle") or part.get("titre", "")}
+            expert = dict(agent_par_nom.get(part.get("agent", "")) or {})
+            return {
+                "nom": expert.get("nom") or part.get("agent") or "Contributeur algérien",
+                "domaine": expert.get("domaine") or mission.question[:60],
+                "angle": expert.get("angle") or part.get("titre", ""),
+            }
 
         async def produire_un(part: dict) -> None:
             expert = expert_de(part)
             async with sem:
-                await self._publier(mission, {
-                    "type": "agent_debut", "agent": expert["nom"],
-                    "section": part["n"], "titre": part["titre"]})
-                sources = mission.docs[:14]
+                await self._publier(mission, {"type": "agent_debut", "agent": expert["nom"], "section": part["n"], "titre": part["titre"]})
                 docs = "\n".join(
-                    f"- [{d['moteur']}] {d['titre']} ({d['url']}) "
-                    f"{d['texte'][:280]}"
-                    for d in sources) or "(aucune)"
+                    f"- [{d.get('moteur', '')}] {d.get('titre', '')} ({d.get('url', '')}) {d.get('texte', '')[:280]}"
+                    for d in mission.docs[:14]
+                ) or "(aucune)"
                 brut = await fleet.FLOTTE.call([{
                     "role": "user",
                     "content": agents.EXPERT.format(
-                        nom=expert["nom"], domaine=expert["domaine"],
-                        angle=expert["angle"], question=mission.question,
-                        contrat=contrat, docs=docs,
-                        resume="\n".join(resumes)[-1200:] or "(première)",
-                        memoire=mission.memoire or "(aucune)",
-                        n=part["n"], titre=part["titre"],
-                        angle_section=part.get("angle") or part["titre"],
-                        min_mots=350)}], 3000, 0.8)
+                        nom=expert["nom"], domaine=expert["domaine"], angle=expert["angle"],
+                        question=mission.question, prenom=mission.prenom or "ami", contrat=contrat,
+                        charte=agents.CHARTE_ALGERIENNE, docs=docs,
+                        resume="\n".join(resumes)[-1200:] or "(première section)",
+                        memoire_algerienne=mission.memoire_algerienne,
+                        memoire=mission.memoire or "(aucune réécriture)",
+                        n=part["n"], titre=part["titre"], angle_section=part.get("angle") or part["titre"], min_mots=350,
+                    ),
+                }], 3000, 0.8)
                 texte = brut.strip()
                 resumes.append(f"§{part['n']} {part['titre']} : {texte[:300]}")
-                mots = len(texte.split())
-                mission.sections.append({
-                    "n": part["n"], "titre": part["titre"],
-                    "agent": expert["nom"], "texte": texte, "mots": mots})
-                await self._publier(mission, {
-                    "type": "agent_fin", "agent": expert["nom"],
-                    "section": part["n"], "titre": part["titre"],
-                    "mots": mots})
+                mission.sections.append({"n": part["n"], "titre": part["titre"], "agent": expert["nom"], "texte": texte, "mots": len(texte.split())})
+                await self._publier(mission, {"type": "agent_fin", "agent": expert["nom"], "section": part["n"], "titre": part["titre"], "mots": len(texte.split())})
 
-        await asyncio.gather(*(produire_un(p) for p in plan["plan"]))
-        mission.sections.sort(key=lambda s: s["n"])
-        total_mots = sum(s["mots"] for s in mission.sections)
-        accompli = "; ".join(f"§{s['n']} {s['titre']} ({s['mots']} mots)"
-                             for s in mission.sections)
-        await self._dire(mission,
-                         f"Pour « {mission.question[:70]} » : production "
-                         f"terminée — {len(mission.sections)} sections, "
-                         f"{total_mots} mots écrits en parallèle. {accompli}."
-                         " Le comité de lecture passe.", "MAÎTRE")
+        await asyncio.gather(*(produire_un(part) for part in plan["plan"]))
+        mission.sections.sort(key=lambda section: section["n"])
+        await self._dialogue(mission, f"L’écriture est terminée : {len(mission.sections)} sections. Je fais maintenant relire le tout.", "F")
 
-    # ————— phase 4 : comité + réécriture des faibles —————
     async def valider(self, mission: Mission) -> None:
-        mission.phase = "comité"
-        mission.statut = "comité"
+        mission.phase = mission.statut = "comité"
         contrat = contrat_texte(mission.contrat)
-        for s in mission.sections:
-            data, _ = await self._llm(mission, agents.CRITIQUE.format(
-                contrat=contrat, titre=s["titre"], texte=s["texte"][:6000]),
-                500, 0.2)
-            s["score"] = float(data.get("score", 7)) if isinstance(data, dict) \
-                else 7.0
-            s["note"] = str(data.get("note", ""))[:300] if isinstance(data, dict) else ""
-            await self._publier(mission, {"type": "note", "section": s["n"],
-                                          "score": s["score"],
-                                          "note": s["note"]})
-        faibles = [s for s in mission.sections if s["score"] < 6.5]
-        if faibles:
-            await self._dire(mission,
-                             f"{len(faibles)} section(s) faible(s) — "
-                             + "; ".join(f"§{s['n']} à {s['score']}/10"
-                                         for s in faibles)
-                             + ". Réécriture imposée par le comité.",
-                             "MAÎTRE")
-        for s in faibles:
+        for section in mission.sections:
+            data, _ = await self._llm(mission, agents.CRITIQUE.format(contrat=contrat, titre=section["titre"], texte=section["texte"][:6000]), 500, 0.2)
+            section["score"] = float(data.get("score", 7)) if isinstance(data, dict) else 7.0
+            section["note"] = str(data.get("note", ""))[:300] if isinstance(data, dict) else ""
+            await self._publier(mission, {"type": "note", "section": section["n"], "score": section["score"], "note": section["note"]})
+        faibles = [section for section in mission.sections if section["score"] < 6.5]
+        for section in faibles:
             brut = await fleet.FLOTTE.call([{
                 "role": "user",
                 "content": agents.REECRITURE.format(
-                    domaine=s["agent"], titre=s["titre"], contrat=contrat,
-                    note=s["note"], texte=s["texte"][:6000],
-                    min_mots=350)}], 3000, 0.8)
-            s["texte"] = brut.strip()
-            s["mots"] = len(s["texte"].split())
-            s["score"] = None
-            await self._publier(mission, {"type": "agent_fin",
-                                          "agent": "Comité",
-                                          "section": s["n"],
-                                          "titre": s["titre"] + " (réécrite)",
-                                          "mots": s["mots"]})
-        await self._dire(mission,
-                         f"Comité terminé pour « {mission.question[:70]} » : "
-                         f"{len(mission.sections)} section(s) validée(s)"
-                         + (f", {len(faibles)} réécrite(s) sur exigence du "
-                            "comité" if faibles else "")
-                         + ". J'assemble le livrable et la couverture.",
-                         "MAÎTRE")
+                    domaine=section["agent"], titre=section["titre"], contrat=contrat,
+                    charte=agents.CHARTE_ALGERIENNE, note=section["note"], texte=section["texte"][:6000], min_mots=350,
+                ),
+            }], 3000, 0.8)
+            section["texte"] = brut.strip()
+            section["mots"] = len(section["texte"].split())
+            section["score"] = None
+            await self._publier(mission, {"type": "agent_fin", "agent": "Comité", "section": section["n"], "titre": section["titre"] + " (réécrite)", "mots": section["mots"]})
+        await self._dialogue(mission, f"La relecture est faite. {len(faibles)} section(s) ont été retravaillées pour la clarté et les sources.", "H")
 
-    # ————— phase 5 : images Agnes (parallèle, généreuses) —————
     async def illustrer(self, mission: Mission) -> None:
-        mission.phase = "images"
-        mission.statut = "images"
+        mission.phase = mission.statut = "images"
         if not fleet.FLOTTE.cles:
             return
         dossier = fleet.MEDIA / f"mission_{mission.id}"
-        sujets = [("couverture",
-                   f"prestige magazine cover about: {mission.question[:200]}. "
-                   "A concrete scene that visibly represents this exact "
-                   "subject fills the frame, dramatic lighting, "
-                   "no empty void")]
-        for s in mission.sections[:10]:
-            sujets.append((f"section_{s['n']}",
-                           f"editorial illustration for the chapter "
-                           f"« {s['titre'][:90]} » about: "
-                           f"{mission.question[:160]}. One clear symbolic "
-                           f"scene, concrete subject in the foreground"))
+        sections = mission.sections or [{"titre": mission.question}]
         taches = []
-        for j, (nom, prompt) in enumerate(sujets):
-            style = STYLES[j % len(STYLES)]
-            taches.append((nom, fleet.FLOTTE.image(
-                f"{prompt}. {style}.", dossier / f"{nom}.png")))
-        resultats = await asyncio.gather(*(t[1] for t in taches),
-                                         return_exceptions=True)
-        for (nom, _), res in zip(sujets, resultats):
-            if res and not isinstance(res, Exception):
-                rel = f"mission_{mission.id}/{nom}.png"
-                mission.images.append(rel)
-                await self._publier(mission, {"type": "image", "nom": nom,
-                                              "url": f"/media/{rel}"})
-        await self._dire(mission,
-                         f"Illustrations prêtes pour « "
-                         f"{mission.question[:60]} » : "
-                         f"{len(mission.images)} image(s) Agnes générée(s) "
-                         "en parallèle — la couverture et une par section — "
-                         "et insérées dans le livrable.", "MAÎTRE")
+        for index in range(10):
+            nom = f"image_{index + 1:02d}"
+            sujet = mission.question if index == 0 else sections[(index - 1) % len(sections)]["titre"]
+            prompt = (
+                f"Algerian editorial illustration for the article about: {mission.question[:180]}. "
+                f"Visual theme: {sujet[:100]}. Algerian geometry, Mediterranean light, green white and red accents, "
+                "respectful contemporary people, fully clothed, no text, no watermark."
+            )
+            taches.append((nom, fleet.FLOTTE.image(f"{prompt}. {STYLES[index % len(STYLES)]}.", dossier / f"{nom}.png")))
+        resultats = await asyncio.gather(*(tache[1] for tache in taches), return_exceptions=True)
+        for (nom, _), resultat in zip(taches, resultats):
+            if resultat and not isinstance(resultat, Exception):
+                relatif = f"mission_{mission.id}/{nom}.png"
+                mission.images.append(relatif)
+                await self._publier(mission, {"type": "image", "nom": nom, "url": f"/media/{relatif}"})
+        await self._dialogue(mission, f"Dix illustrations algériennes ont été demandées, sans nudité. {len(mission.images)} image(s) sont disponibles.", "F")
 
-    # ————— phase 6 : assemblage —————
+    @staticmethod
+    def _nombre_dans_texte(valeur: float, texte: str) -> bool:
+        if not texte:
+            return False
+        nombres = {str(int(valeur))} if float(valeur).is_integer() else {str(valeur)}
+        return any(re.search(rf"(?<![\d]){re.escape(n)}(?![\d])", texte) for n in nombres)
+
+    async def analyser_donnees(self, mission: Mission) -> None:
+        documents = "\n".join(
+            f"URL: {d.get('url', '')}\nTITRE: {d.get('titre', '')}\nTEXTE: {d.get('texte', '')}"
+            for d in mission.docs[:20]
+        )[:16000] or "(aucun document)"
+        try:
+            data, _ = await self._llm(
+                mission,
+                agents.DONNEES.format(question=mission.question, documents=documents),
+                900, 0.1)
+        except Exception:
+            data = None
+        sources = {d.get("url"): d for d in mission.docs if d.get("url")}
+        valides = []
+        if isinstance(data, dict):
+            items = data.get("donnees") or []
+            if not isinstance(items, list):
+                items = []
+            for item in items[:8]:
+                if not isinstance(item, dict) or item.get("source_url") not in sources:
+                    continue
+                try:
+                    valeur = float(item.get("valeur"))
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(valeur):
+                    continue
+                source = sources[item["source_url"]]
+                if not self._nombre_dans_texte(valeur, source.get("texte", "")):
+                    continue
+                valides.append({
+                    "indicateur": str(item.get("indicateur", "Indicateur"))[:100],
+                    "valeur": int(valeur) if valeur.is_integer() else valeur,
+                    "unite": str(item.get("unite", ""))[:40],
+                    "annee": item.get("annee"),
+                    "source_url": item["source_url"],
+                    "contexte": str(item.get("contexte", ""))[:300],
+                })
+        mission.donnees = valides
+        groupes: dict[str, list[dict]] = {}
+        for item in valides:
+            groupes.setdefault(item["indicateur"], []).append(item)
+        mission.charts = []
+        for indicator, items in list(groupes.items())[:4]:
+            mission.charts.append({
+                "titre": indicator,
+                "labels": [str(item.get("annee") or sources[item["source_url"]].get("titre", "source"))[:28] for item in items],
+                "data": [item["valeur"] for item in items],
+                "type": "bar",
+                "note": "Données chiffrées extraites de sources réunies ; chaque valeur est rattachée à son URL.",
+                "sources": [item["source_url"] for item in items],
+            })
+        mission.data_note = (
+            f"{len(valides)} donnée(s) chiffrée(s) vérifiable(s) dans les documents."
+            if valides else "Aucune donnée chiffrée suffisamment traçable : aucun graphique inventé."
+        )
+
+    async def construire_emission(self, mission: Mission) -> None:
+        documents = "\n".join(f"{d.get('titre', '')} — {d.get('url', '')}" for d in mission.docs[:20]) or "(aucune source)"
+        try:
+            data, _ = await self._llm(mission, agents.EMISSION.format(
+                question=mission.question, prenom=mission.prenom or "ami", article=mission.article[:9000],
+                documents=documents, memoire_algerienne=mission.memoire_algerienne, charte=agents.CHARTE_ALGERIENNE,
+            ), 2200, 0.4)
+            repliques = data.get("repliques", []) if isinstance(data, dict) else []
+            if len(repliques) == 13 and all(isinstance(r, dict) and r.get("texte") for r in repliques):
+                mission.emission = [{"voix": "F" if index % 2 == 0 else "H", "texte": str(r["texte"])[:700]} for index, r in enumerate(repliques)]
+        except Exception:
+            mission.emission = []
+        if not mission.emission:
+            mission.emission = _emission_secours(mission)
+
     async def assembler(self, mission: Mission) -> None:
-        mission.phase = "assemblage"
-        mission.statut = "assemblage"
-        contrat = contrat_texte(mission.contrat)
+        mission.phase = mission.statut = "assemblage"
+        await self._dialogue(mission, "J’assemble l’article avec sa mise en page, ses images et ses sources.", "H")
+        images = {Path(img).stem: img for img in mission.images}
+        ordonnees = [images[f"image_{index:02d}"] for index in range(1, 11) if f"image_{index:02d}" in images]
+        couverture = ordonnees[0] if ordonnees else None
+        images_sections = ordonnees[1:]
+        sections_txt = []
+        utilisees = {couverture} if couverture else set()
+        for index, section in enumerate(mission.sections):
+            image = images_sections[index] if index < len(images_sections) else None
+            if image:
+                utilisees.add(image)
+                sections_txt.append(f"![Illustration algérienne §{section['n']}](/media/{image})")
+            sections_txt.append(f"## §{section['n']} — {section['titre']}\n\n{section['texte']}")
+        restantes = [image for image in images_sections if image not in utilisees]
+        if restantes:
+            galerie = "\n\n".join(f"![Illustration algérienne](/media/{image})" for image in restantes)
+            sections_txt.append(f"## Galerie algérienne\n\n{galerie}")
+        data, _ = await self._llm(mission, agents.EDITEUR.format(
+            question=mission.question, contrat=contrat_texte(mission.contrat), charte=agents.CHARTE_ALGERIENNE,
+            sections="\n\n".join(sections_txt)[:9000],
+        ), 1400, 0.5)
         titre = mission.question[:80]
         chapo = conclusion = ""
-        images_par_section = {int(Path(img).stem.split("_")[-1]): img
-                              for img in mission.images
-                              if Path(img).stem.startswith("section_")}
-        couverture = next((img for img in mission.images
-                           if Path(img).stem == "couverture"), None)
-        sections_txt = "\n\n".join(
-            (f"![illustration §{s['n']}](/media/{images_par_section[s['n']]})\n\n"
-             if s["n"] in images_par_section else "")
-            + f"## §{s['n']} — {s['titre']}\n\n{s['texte']}"
-            for s in mission.sections)
-        data, _ = await self._llm(mission, agents.EDITEUR.format(
-            question=mission.question, contrat=contrat,
-            sections=sections_txt[:9000]), 1400, 0.5)
         if isinstance(data, dict):
             titre = str(data.get("titre") or titre)
             chapo = str(data.get("chapo") or "")
             conclusion = str(data.get("conclusion") or "")
-        chapo_md = (f"![couverture](/media/{couverture})\n\n"
-                    if couverture else "")
-        mission.article = (f"# {titre}\n\n{chapo_md}{chapo}\n\n{sections_txt}"
-                           + (f"\n\n## Conclusion\n\n{conclusion}"
-                              if conclusion else ""))
+        chapo_md = f"![Couverture algérienne](/media/{couverture})\n\n" if couverture else ""
+        mission.article = f"# {titre}\n\n{chapo_md}{chapo}\n\n" + "\n\n".join(sections_txt) + (f"\n\n## Conclusion\n\n{conclusion}" if conclusion else "")
+        await self.construire_emission(mission)
         mission.manifest = manifest_de(mission)
-        compte = self._compte_moteurs(mission)
-        mission.charts = [
-            {"titre": "Documents récoltés par moteur",
-             "labels": list(compte.keys()), "data": list(compte.values()),
-             "type": "bar",
-             "note": "Compteurs réels de la flotte de recherche."},
-            {"titre": "Mots par section",
-             "labels": [f"§{s['n']}" for s in mission.sections],
-             "data": [s["mots"] for s in mission.sections],
-             "type": "line",
-             "note": "Volume réel écrit par chaque expert."}]
         mission.statut = "livrée"
         archiver(mission)
         await self._publier(mission, {
-            "type": "livre", "titre": titre, "article": mission.article,
-            "charts": mission.charts, "images": mission.images,
-            "manifest": mission.manifest,
-            "duree": round(time.monotonic() - mission.t0, 1)})
-        await self._dire(mission,
-                         f"Livrable « {titre[:70]} » terminé en "
-                         f"{round(time.monotonic() - mission.t0)} secondes : "
-                         f"{len(mission.sections)} sections, "
-                         f"{len(mission.images)} images, "
-                         f"{len(mission.manifest)} scènes animées. "
-                         "Le document est dans le panneau central, et la "
-                         "mission est archivée.", "MAÎTRE")
-
-    def _compte_moteurs(self, mission: Mission) -> dict:
-        compte: dict[str, int] = {}
-        for d in mission.docs:
-            compte[d.get("moteur", "?")] = \
-                compte.get(d.get("moteur", "?"), 0) + 1
-        return compte
+            "type": "livre", "titre": titre, "article": mission.article, "charts": mission.charts,
+            "donnees": mission.donnees, "data_note": mission.data_note, "images": mission.images,
+            "manifest": mission.manifest, "duree": round(time.monotonic() - mission.t0, 1),
+        })
+        await self._dialogue(mission, f"L’article « {titre[:70]} » est livré. Il est archivé et son animation est prête.", "F")
 
     async def lancer(self, mission: Mission) -> None:
         try:
@@ -523,12 +478,10 @@ class Maitre:
             await self.produire(mission)
             await self.valider(mission)
             await self.illustrer(mission)
+            await self.analyser_donnees(mission)
             await self.assembler(mission)
-        except Exception as exc:  # noqa: BLE001 — la mission ne crashe pas le HUD
+        except Exception as exc:
             mission.statut = "échec"
             archiver(mission)
-            await self._publier(mission, {"type": "erreur",
-                                          "texte": str(exc)[:300]})
-            await self._dire(mission,
-                             "Une erreur a interrompu la mission : "
-                             f"{str(exc)[:120]}", "MAÎTRE", "erreur")
+            await self._publier(mission, {"type": "erreur", "texte": str(exc)[:300]})
+            await self._dire(mission, f"Une erreur a interrompu la mission : {str(exc)[:120]}", "MAÎTRE", "erreur")

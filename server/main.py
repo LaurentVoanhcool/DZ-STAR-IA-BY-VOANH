@@ -1,8 +1,4 @@
-"""STARTRECK — serveur (production réelle) : HUD futuriste + SSE temps réel
-+ API missions + armement de la flotte à chaud (clés collées dans le HUD)
-+ archive des missions (lister, voir, modifier, supprimer, relancer) +
-manifest d'animation + service des images Agnes. Lancement :
-uvicorn server.main:app (depuis le dossier STARTRECK)."""
+"""Serveur local DZ-STAR-IA : profil, mémoire, missions Agnes, SSE et export."""
 from __future__ import annotations
 
 import asyncio
@@ -16,10 +12,10 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import fleet, maitre, rendu, scenes
+from . import agents, fleet, maitre, memoire, rendu, scenes
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-app = FastAPI(title="STARTRECK")
+app = FastAPI(title="DZ-STAR-IA")
 
 MISSIONS: dict[int, maitre.Mission] = {}
 TACHES: dict[int, asyncio.Task] = {}
@@ -58,6 +54,20 @@ MAITRE = maitre.Maitre(BUS)
 
 class DemandeMission(BaseModel):
     question: str
+    prenom: str = ""
+
+
+class DemandeProfil(BaseModel):
+    prenom: str
+
+
+class DemandeObservation(BaseModel):
+    observation: str
+
+
+class DemandeAnalyse(BaseModel):
+    prenom: str = ""
+    brouillon: str
 
 
 class ColleCles(BaseModel):
@@ -82,14 +92,13 @@ async def demarrage() -> None:
     if n:
         origine = fleet.FLOTTE.origine or "cles.json ou environnement"
         await BUS.publier({"type": "systeme",
-                           "texte": f"STARTRECK armé — {n} clé(s) API "
+                           "texte": f"DZ-STAR-IA armé — {n} clé(s) API "
                            f"détectée(s) ({origine}). Production réelle.",
                            "cles": n})
     else:
         await BUS.publier({"type": "alerte",
-                           "texte": "Aucune clé API : colle tes clés dans "
-                           "le champ « Clés API » du HUD (à droite), ou "
-                           "remplis cles.json."})
+                           "texte": "Aucune clé API : colle tes clés dans le cadre "
+                           "« Clés API Agnes », ou remplis cles.json."})
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -113,6 +122,8 @@ app.mount("/media", StaticFiles(directory=str(fleet.MEDIA), check_dir=False),
           name="media")
 app.mount("/vendor", StaticFiles(directory=str(WEB / "vendor"),
                                  check_dir=False), name="vendor")
+app.mount("/assets", StaticFiles(directory=str(WEB / "assets"),
+                                 check_dir=False), name="assets")
 
 
 @app.get("/api/events")
@@ -148,6 +159,60 @@ async def coller_cles(d: ColleCles) -> JSONResponse:
                        "cles": n})
     return JSONResponse({"cles": n, "stats": fleet.FLOTTE.stats(),
                          "armee": True})
+
+
+@app.get("/api/profil")
+async def profil() -> JSONResponse:
+    return JSONResponse(memoire.charger())
+
+
+@app.post("/api/profil")
+async def enregistrer_profil(d: DemandeProfil) -> JSONResponse:
+    try:
+        data = memoire.enregistrer_prenom(d.prenom)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    await BUS.publier({"type": "profil", "prenom": data["prenom"]})
+    return JSONResponse({"prenom": data["prenom"], "profil": data})
+
+
+@app.post("/api/memoire")
+async def enrichir_memoire(d: DemandeObservation) -> JSONResponse:
+    try:
+        data = memoire.ajouter_observation(d.observation)
+    except ValueError as exc:
+        return JSONResponse({"erreur": str(exc)}, status_code=400)
+    await BUS.publier({"type": "memoire", "total": len(data["observations"])})
+    return JSONResponse({"ok": True, "total": len(data["observations"])})
+
+
+@app.post("/api/brouillon/analyser")
+async def analyser_brouillon(d: DemandeAnalyse) -> JSONResponse:
+    if not fleet.FLOTTE.cles:
+        return JSONResponse({"erreur": "Arme d’abord tes clés API Agnes."},
+                            status_code=503)
+    brouillon = (d.brouillon or "")[:4000].strip()
+    if len(brouillon) < 12:
+        return JSONResponse({"question_reformulee": "", "questions_femmes": [],
+                             "analyse_prenom": "", "remarques_homme": ""})
+    try:
+        prenom = memoire.nettoyer_prenom(d.prenom) or memoire.charger().get("prenom", "ami")
+    except ValueError:
+        prenom = "ami"
+    prompt = agents.ANALYSE_SAISIE.format(
+        prenom=prenom or "ami", brouillon=brouillon,
+        memoire_algerienne=memoire.contexte())
+    try:
+        brut = await fleet.FLOTTE.call(
+            [{"role": "user", "content": prompt}], 700, 0.4)
+    except Exception as exc:
+        return JSONResponse({"erreur": f"Analyse indisponible : {str(exc)[:160]}"},
+                            status_code=502)
+    data = fleet.extraire_json(brut)
+    if not isinstance(data, dict):
+        return JSONResponse({"erreur": "La voix n’a pas renvoyé une analyse lisible."},
+                            status_code=502)
+    return JSONResponse(data)
 
 
 # ————— archive des missions —————
@@ -197,13 +262,15 @@ async def historique_supprimer(mid: int) -> JSONResponse:
 @app.post("/api/historique/{mid}/relancer")
 async def historique_relancer(mid: int) -> JSONResponse:
     question = ""
+    prenom = ""
     for e in maitre.charger_archive():
         if e.get("id") == mid:
             question = e.get("question", "")
+            prenom = e.get("prenom", "")
     if not question.strip():
         return JSONResponse({"erreur": "mission inconnue ou question vide"},
                             status_code=404)
-    return await creer_mission(DemandeMission(question=question))
+    return await creer_mission(DemandeMission(question=question, prenom=prenom))
 
 
 # ————— missions —————
@@ -215,17 +282,18 @@ async def decor(type_: str, palette: str) -> HTMLResponse:
 
 
 async def _lancer_mission(question: str, consignes: str = "",
-                          ancien_article: str = "") -> JSONResponse:
+                          ancien_article: str = "", prenom: str = "") -> JSONResponse:
     global _COMPTEUR
     if not question.strip():
         return JSONResponse({"erreur": "question vide"}, status_code=400)
     if not fleet.FLOTTE.cles:
         return JSONResponse({"erreur": "aucune clé API armée : colle tes "
-                             "clés dans le champ « Clés API » du HUD, ou "
+                             "clés dans le cadre « Clés API Agnes », ou "
                              "remplis cles.json"}, status_code=503)
     _COMPTEUR += 1
     mid = _COMPTEUR
-    mission = maitre.Mission(mid, question.strip(), consignes, ancien_article)
+    mission = maitre.Mission(mid, question.strip(), consignes, ancien_article,
+                             prenom)
     MISSIONS[mid] = mission
     await BUS.publier({"type": "mission", "mission": mid,
                        "question": mission.question,
@@ -238,7 +306,12 @@ async def _lancer_mission(question: str, consignes: str = "",
 
 @app.post("/api/mission")
 async def creer_mission(d: DemandeMission) -> JSONResponse:
-    return await _lancer_mission(d.question)
+    if d.prenom.strip():
+        try:
+            memoire.enregistrer_prenom(d.prenom)
+        except ValueError as exc:
+            return JSONResponse({"erreur": str(exc)}, status_code=400)
+    return await _lancer_mission(d.question, prenom=d.prenom)
 
 
 @app.post("/api/mission/{mid}/reecrire")
@@ -250,18 +323,20 @@ async def reecrire_mission(mid: int, d: DemandeReecriture) -> JSONResponse:
         return JSONResponse({"erreur": "consignes vides : dis ce que tu "
                              "veux changer dans la réécriture"},
                             status_code=400)
-    question, ancien = "", ""
+    question, ancien, prenom = "", "", ""
     mission = MISSIONS.get(mid)
     if mission:
-        question, ancien = mission.question, mission.article
+        question, ancien, prenom = mission.question, mission.article, mission.prenom
     else:
         for e in maitre.charger_archive():
             if e.get("id") == mid:
-                question, ancien = e.get("question", ""), e.get("article", "")
+                question = e.get("question", "")
+                ancien = e.get("article", "")
+                prenom = e.get("prenom", "")
                 break
     if not question:
         return JSONResponse({"erreur": "mission inconnue"}, status_code=404)
-    return await _lancer_mission(question, consignes, ancien)
+    return await _lancer_mission(question, consignes, ancien, prenom)
 
 
 # ————— export MP4 du film —————
@@ -319,6 +394,7 @@ async def film(mid: int, format: str = "portrait") -> FileResponse:
 def _etat(mission: maitre.Mission) -> dict:
     return {
         "id": mission.id, "question": mission.question,
+        "prenom": mission.prenom,
         "statut": mission.statut, "phase": mission.phase,
         "contrat": mission.contrat, "plan": mission.plan,
         "images": mission.images, "manifest": mission.manifest,
@@ -326,7 +402,8 @@ def _etat(mission: maitre.Mission) -> dict:
             {"n": s["n"], "titre": s["titre"], "agent": s["agent"],
              "mots": s["mots"], "score": s.get("score")}
             for s in mission.sections],
-        "article": mission.article, "charts": mission.charts}
+        "article": mission.article, "charts": mission.charts,
+        "donnees": mission.donnees, "data_note": mission.data_note}
 
 
 @app.get("/api/mission/{mid}")
